@@ -1,7 +1,7 @@
 """Builds the 3-slide strategy PDF from the model so every number on the slides is computed, not typed.
 Usage: python3 model/build_slides.py <out.html>   (then rendered to PDF with headless Chrome)"""
 import sys, io, contextlib, base64, os
-SHOT = base64.b64encode(open(os.environ.get('SHOT','/home/claude/out/shot_small.png'),'rb').read()).decode()
+SHOT = base64.b64encode(open(os.environ.get('SHOT','docs/dashboard_thumb.png'),'rb').read()).decode()
 sys.path.insert(0, 'model')
 from sponsorship_model import waterfall, run, Channel, INVENTORY
 

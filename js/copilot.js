@@ -12,7 +12,7 @@ const API = 'api/chat';
 const MAX_STEPS = 10;
 
 const asOfParam = { type: 'string', description: "Snapshot date 'YYYY-MM-DD' (end of that day, IST) or 'latest'. Omit to use the dashboard's current as-of." };
-export const TOOLS = [
+const RAW_TOOLS = [
   { type: 'function', name: 'get_overview', description: 'Headline KPIs at a snapshot: brand funnel, qualification mix, pipeline (confirmed/open/lost, values, weighted forecast, stale deals), cash recorded, active target and gaps.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
   { type: 'function', name: 'get_campaign_performance', description: 'Per-campaign funnel and economics: attempts, brands reached, conversations, meetings, qualified brands, opportunities, confirmed, lost, open value, win rate, cycle time, simulated budget/spend, cost per win, and Scale/Fix/Stop verdict with reason.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
   { type: 'function', name: 'get_pipeline', description: 'Opportunity-level list at a snapshot with stage, values, owner, days in stage, stale flag, win probability and weighted value. Optional filters.', parameters: { type: 'object', properties: { as_of: asOfParam, stage: { type: 'string', enum: M.STAGE_ORDER }, campaign_id: { type: 'string', description: 'e.g. SC01' }, owner: { type: 'string', description: 'Owner name or id' }, stale_only: { type: 'boolean' } } } },
@@ -32,6 +32,9 @@ export const TOOLS = [
   { type: 'function', name: 'propose_campaign_update', description: 'Draft a change to a campaign: status (active/paused/stopped), budget, spend, weekly hours, owner. User must confirm.', parameters: { type: 'object', properties: {
     campaign_id: { type: 'string' }, status: { type: 'string', enum: ['active', 'paused', 'stopped'] }, budget_inr: { type: 'number' }, spent_inr: { type: 'number' }, team_hours_per_week: { type: 'number' }, owner_name: { type: 'string' }, note: { type: 'string' } }, required: ['campaign_id', 'note'] } },
 ];
+
+// strict:false — optional parameters are intentional (Responses API strict mode would require every field).
+export const TOOLS = RAW_TOOLS.map(t => ({ ...t, strict: false }));
 
 function schemaText() {
   return `
