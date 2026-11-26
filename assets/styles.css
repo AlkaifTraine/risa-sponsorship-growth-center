@@ -155,3 +155,4 @@ details.ev pre { white-space: pre-wrap; word-break: break-word; margin: 4px 0 0;
 .legend-note { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
 
 #camp-table { min-width: 1650px; } #camp-table td:first-child { min-width: 210px; }
+.msg.assistant { overflow-x: auto; }
