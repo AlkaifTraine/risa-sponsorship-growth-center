@@ -1,0 +1,8 @@
+{
+  "name": "risa-sponsorship-growth-center",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sponsorship Growth Center: analytics, campaign management and AI copilot (RISA Labs Growth APM assignment)",
+  "engines": { "node": ">=18" }
+}
