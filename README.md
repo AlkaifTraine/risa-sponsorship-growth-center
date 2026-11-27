@@ -5,7 +5,7 @@
 | Deliverable | Where |
 |---|---|
 | 3-slide strategy (PDF) | [`docs/Alkaif_Khan_RISA_Growth_APM_Strategy.pdf`](docs/Alkaif_Khan_RISA_Growth_APM_Strategy.pdf) |
-| Working product (dashboard + campaign/task management + AI copilot) | **LIVE_URL** |
+| Working product (dashboard + campaign/task management + AI copilot) | **https://risa-sponsorship-growth-center-chi.vercel.app** |
 | Quantitative model behind every number on the slides | [`model/sponsorship_model.py`](model/sponsorship_model.py) (run it: `python3 model/sponsorship_model.py`) |
 | Original RISA dataset (kept for chatbot testing) | [`data/source/Sponsor Dataset.xlsx`](data/source/Sponsor%20Dataset.xlsx) → loaded into [`data/seed.sqlite`](data/seed.sqlite) |
 
@@ -165,6 +165,8 @@ Confidence reflects sample size and how directly the dataset measures the lever.
 
 ## 7. The product: Sponsorship Growth Center
 
+**Design.** The interface borrows RISA Labs' own visual language so it feels like a tool RISA's team would use: white paper and black ink, one cobalt blue for anything that is "ours" or clickable, and RISA's pale-yellow layer reserved for a single meaning, **cash**. It uses hairline rules instead of shadowed cards, square corners, and Geist with Geist Mono for markers and IDs. Campaign verdicts use brand colours, not traffic lights: SCALE in cobalt, FIX in yellow, STOP in black. The command center opens with one live sentence: *"24 of 28 partnerships confirmed. ₹0 of ₹20.00 L collected."* The gap between those two numbers is the whole strategy.
+
 A single-page web app. The data lives in **SQLite running in the browser** (sql.js/WebAssembly), seeded from the original RISA workbook and **persisted to IndexedDB after every change**. A ~60-line **serverless function** (`api/chat.js`) proxies the AI copilot to OpenAI, so the API key never reaches the browser.
 
 ```
@@ -237,6 +239,7 @@ The model is configurable via the `OPENAI_MODEL` env var (default `gpt-6.2-sol`,
 
 ## 9. Demo workflow (5 minutes)
 
+0. Open **https://risa-sponsorship-growth-center-chi.vercel.app**. Nothing to install, and each browser gets its own saved sandbox.
 1. **Command center**: 24/28 confirmed, ₹22.4L confirmed but ₹0 cash recorded, 26 stale deals. Switch *As of* to **15 Mar · revised plan**: 17/28, and the goal line steps up.
 2. **Campaigns**: SC01 is STOP, SC03/SC06 FIX, SC02/SC04/SC05 SCALE. Open the **Reallocation simulator** and click "move cold hours to warm" for the scenario Δ wins.
 3. **Copilot**: *"Which campaign should we stop, and where should those hours go?"* It calls the campaign and diagnostics tools and answers with evidence.
@@ -250,7 +253,12 @@ The model is configurable via the `OPENAI_MODEL` env var (default `gpt-6.2-sol`,
 - **Snapshot / no-leakage tests:** after setting O028 to confirmed "now", the Latest view shows 25 while 20 Apr 2025 still shows 24. A new target version affects only later snapshots.
 - **Guards:** payments are refused on non-confirmed or in-kind deals and above the confirmed value. Read-only SQL blocks write/DDL. Unknown owners are rejected.
 - **Copilot loop:** tested end-to-end against a mock Responses API: multi-tool calls, evidence rendering, draft → confirm → task persisted across reload, confirmation note passed to the next turn, model-generated HTML escaped.
-- **UI:** all 7 pages rendered in headless Chrome with zero console errors.
+- **UI:** all 7 pages rendered in headless Chrome with zero console errors, at desktop and mid-width (1040 px) layouts.
+- **Live end-to-end test on the deployed site** (https://risa-sponsorship-growth-center-chi.vercel.app, model `gpt-6.2-sol`):
+  1. *"Which campaign should we stop, which should we scale, and why?"* It called 4 tools and answered STOP SC01 (224 attempts, 8% meetings, 0 wins) and SCALE SC02 first (8/9 won, ₹7.85 L, lowest simulated cost per win ₹1,125 = ₹9,000 ÷ 8). It flagged the cost as simulated, warned about small samples, and noted that confirmed value is not cash.
+  2. *"How much cash have we actually collected? And did Beardo's sponsorship increase festival attendance?"* It answered **"unknown"** to both: ₹0 is logged, but there are no bank receipts, so the true figure is unknown, and the activation is an association, not causal uplift. It named the data that would be needed.
+  3. Follow-up: *"create a task for the owner of SC01 … due next Friday"*. It resolved the owner (Kabir Shah) and the date (4 Dec 2026) and drafted the task. Confirming saved it to the Tasks board with an *analyst* badge and an audit-log entry.
+  - The test also showed the analyst could draft a near-duplicate of an existing task. Before proposing a task, it now checks open tasks and asks whether a new one is still wanted.
 
 ## 11. Setup and deployment
 
@@ -280,6 +288,7 @@ python3 -I scripts/build_seed.py "data/source/Sponsor Dataset.xlsx" data/seed.sq
 | [sql.js](https://github.com/sql-js/sql.js) 1.12 (SQLite → WebAssembly), MIT | Free | Reused unmodified (vendored in `/vendor`) as the in-browser database |
 | [Chart.js](https://www.chartjs.org/) 4, MIT | Free | Reused unmodified for charts |
 | [marked](https://marked.js.org/) 12, MIT | Free | Markdown rendering of copilot answers (HTML input escaped first) |
+| [Geist / Geist Mono](https://vercel.com/font) variable fonts (SIL OFL) via @fontsource | Free | Typography, vendored in `/assets/fonts` |
 | OpenAI Responses API | Pay-as-you-go (spend limit set) | Copilot reasoning and tool calling via `api/chat.js` |
 | Vercel | Hobby (free) | Static hosting + serverless function |
 | Python 3, pandas, openpyxl, Playwright + Chrome | Free | Seed build, independent verification, model, slide rendering (HTML → PDF), UI tests |

@@ -31,19 +31,19 @@ def waterfall_svg(w=900, h=330):
     for i, (n, v, kind) in enumerate(bars):
         x = 20 + i * bw + 6
         if kind == 'total':
-            y0, y1 = 0, v; run_ = v; color = '#4f46e5' if n in ('BASE', 'STRETCH') else '#94a3b8'
+            y0, y1 = 0, v; run_ = v; color = '#0A55FF' if n in ('BASE', 'STRETCH') else '#B9BDC4'
         elif kind == 'up':
-            y0, y1 = run_, run_ + v; run_ += v; color = '#0d9488'
+            y0, y1 = run_, run_ + v; run_ += v; color = '#0A55FF'
         else:
-            y0, y1 = run_ + v, run_; run_ += v; color = '#f87171'
+            y0, y1 = run_ + v, run_; run_ += v; color = '#E3C94F'
         yt = bot - y1 * sc; hh = max(2, (y1 - y0) * sc)
         out.append(f'<rect x="{x:.0f}" y="{yt:.0f}" width="{bw-12:.0f}" height="{hh:.0f}" rx="3" fill="{color}"/>')
         lab = f'{v/1e5:+.1f}' if kind != 'total' else f'{v/1e5:.1f}'
-        out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{yt - 6:.0f}" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">{lab}</text>')
+        out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{yt - 6:.0f}" text-anchor="middle" font-size="15" font-weight="700" fill="#000000">{lab}</text>')
         words = n.split(' '); l1 = ' '.join(words[:2]); l2 = ' '.join(words[2:])
-        out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{bot + 20}" text-anchor="middle" font-size="12.5" fill="#334155">{l1}</text>')
-        if l2: out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{bot + 36}" text-anchor="middle" font-size="12.5" fill="#334155">{l2}</text>')
-    out.append(f'<line x1="14" x2="{w-10}" y1="{bot}" y2="{bot}" stroke="#cbd5e1"/>')
+        out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{bot + 20}" text-anchor="middle" font-size="12.5" fill="#2B2D31">{l1}</text>')
+        if l2: out.append(f'<text x="{x + (bw-12)/2:.0f}" y="{bot + 36}" text-anchor="middle" font-size="12.5" fill="#2B2D31">{l2}</text>')
+    out.append(f'<line x1="14" x2="{w-10}" y1="{bot}" y2="{bot}" stroke="#E3E5E9"/>')
     return f'<svg viewBox="0 0 {w} {h}" width="100%">{"".join(out)}</svg>'
 
 contrib = {i + 1: steps[i + 2][1] - steps[i + 1][1] for i in range(5)}
@@ -51,35 +51,37 @@ contrib[1] += steps[1][1] - steps[0][1]  # idea #1 = base-level + stretch-level 
 hours = {1: 0, 2: steps[3][3] - steps[2][3], 3: 0, 4: steps[5][3] - steps[4][3], 5: steps[6][3] - steps[5][3]}
 
 CSS = """
+@font-face { font-family: 'Geist'; src: url('file:///home/claude/gc/assets/fonts/geist.woff2') format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Geist'; src: url('file:///home/claude/gc/assets/fonts/geist-ext.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0100-02BA,U+20A0-20C0; }
 @page { size: 1920px 1080px; margin: 0; }
-* { box-sizing: border-box; } body { margin: 0; font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; }
+* { box-sizing: border-box; } body { margin: 0; font-family: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; color: #000000; }
 .slide { width: 1920px; height: 1080px; padding: 36px 52px 40px; position: relative; page-break-after: always; overflow: hidden; background: #fff; display: flex; flex-direction: column; gap: 16px; }
-.kicker { font-size: 16px; font-weight: 700; color: #4f46e5; letter-spacing: .08em; text-transform: uppercase; display: flex; gap: 14px; align-items: center; }
-.kicker .pill { background: #eef2ff; color: #4338ca; padding: 4px 12px; border-radius: 999px; letter-spacing: .02em; text-transform: none; font-size: 15px; }
+.kicker { font-size: 16px; font-weight: 700; color: #0A55FF; letter-spacing: .08em; text-transform: uppercase; display: flex; gap: 14px; align-items: center; }
+.kicker .pill { background: #E6EDFF; color: #0039B8; padding: 4px 12px; border-radius: 999px; letter-spacing: .02em; text-transform: none; font-size: 15px; }
 h1 { font-size: 34px; line-height: 1.12; margin: 2px 0 0; letter-spacing: -.02em; font-weight: 800; }
-h1 em { font-style: normal; color: #4f46e5; } .lead { font-size: 19px; color: #334155; margin: 0; max-width: 1700px; line-height: 1.4; }
+h1 em { font-style: normal; color: #0A55FF; } .lead { font-size: 19px; color: #2B2D31; margin: 0; max-width: 1700px; line-height: 1.4; }
 .cols { display: grid; gap: 18px; flex: 1; min-height: 0; }
-.box { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; background: #fff; min-height: 0; }
-.box.tint { background: #f8fafc; } .box.ind { background: #eef2ff; border-color: #c7d2fe; } .box.teal { background: #f0fdfa; border-color: #99f6e4; }
-.box h3 { margin: 0 0 8px; font-size: 16px; text-transform: uppercase; letter-spacing: .06em; color: #475569; font-weight: 800; }
+.box { border: 1px solid #E3E5E9; border-radius: 12px; padding: 14px 16px; background: #fff; min-height: 0; }
+.box.tint { background: #F6F7F8; } .box.ind { background: #E6EDFF; border-color: #B8CCFF; } .box.teal { background: #F6F7F8; border-color: #E3E5E9; }
+.box h3 { margin: 0 0 8px; font-size: 16px; text-transform: uppercase; letter-spacing: .06em; color: #6B6F76; font-weight: 800; }
 .box p, .box li { font-size: 14.5px; line-height: 1.34; margin: 0; } .box ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
-table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: #64748b; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 7px; border-bottom: 2px solid #e2e8f0; }
-td { padding: 5px 6px; border-bottom: 1px solid #eef2f6; vertical-align: top; line-height: 1.3; } td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-tr.total td { font-weight: 800; border-top: 2px solid #0f172a; background: #f8fafc; }
-.big { font-size: 40px; font-weight: 850; letter-spacing: -.03em; line-height: 1; } .big small { font-size: 18px; font-weight: 600; color: #64748b; letter-spacing: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align: left; color: #6B6F76; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 7px; border-bottom: 2px solid #E3E5E9; }
+td { padding: 5px 6px; border-bottom: 1px solid #F0F1F3; vertical-align: top; line-height: 1.3; } td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.total td { font-weight: 800; border-top: 2px solid #000000; background: #F6F7F8; }
+.big { font-size: 40px; font-weight: 850; letter-spacing: -.03em; line-height: 1; } .big small { font-size: 18px; font-weight: 600; color: #6B6F76; letter-spacing: 0; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
-.t-g { background: #dcfce7; color: #15803d; } .t-a { background: #fef3c7; color: #b45309; } .t-r { background: #fee2e2; color: #b91c1c; } .t-i { background: #eef2ff; color: #4338ca; } .t-s { background: #f1f5f9; color: #334155; }
-.foot { position: absolute; left: 56px; right: 56px; bottom: 12px; display: flex; justify-content: space-between; font-size: 11.5px; color: #94a3b8; gap: 30px; }
-.src { font-size: 11.5px; color: #64748b; line-height: 1.35; }
-.muted { color: #64748b; } b.i { color: #4f46e5; } b.t { color: #0d9488; } b.r { color: #b91c1c; }
+.t-g { background: #E6EDFF; color: #0039B8; } .t-a { background: #F0DE6E; color: #5C4D00; } .t-r { background: #000000; color: #FFFFFF; } .t-i { background: #E6EDFF; color: #0039B8; } .t-s { background: #F6F7F8; color: #2B2D31; }
+.foot { position: absolute; left: 56px; right: 56px; bottom: 12px; display: flex; justify-content: space-between; font-size: 11.5px; color: #B9BDC4; gap: 30px; }
+.src { font-size: 11.5px; color: #6B6F76; line-height: 1.35; }
+.muted { color: #6B6F76; } b.i { color: #0A55FF; } b.t { color: #0A55FF; } b.r { color: #000000; text-decoration: underline; text-decoration-color: #F0DE6E; text-decoration-thickness: 4px; text-underline-offset: -1px; }
 .kpi3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.kpi3 > div { border-radius: 12px; padding: 14px 16px; } .kpi3 .lab { font-size: 14px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .05em; } .kpi3 .sub { font-size: 14px; color: #334155; margin-top: 6px; line-height: 1.35; }
-.rank { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #4f46e5; color: #fff; font-weight: 800; font-size: 15px; }
-.rank.low { background: #94a3b8; }
+.kpi3 > div { border-radius: 12px; padding: 14px 16px; } .kpi3 .lab { font-size: 14px; font-weight: 700; color: #6B6F76; text-transform: uppercase; letter-spacing: .05em; } .kpi3 .sub { font-size: 14px; color: #2B2D31; margin-top: 6px; line-height: 1.35; }
+.rank { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #0A55FF; color: #fff; font-weight: 800; font-size: 15px; }
+.rank.low { background: #B9BDC4; }
 """
 
 name_block = '<b>Alkaif Khan</b> · B.S. (Hons.) Economics, IIT Kharagpur'
-foot = lambda n: f'<div class="foot"><span>{name_block} · RISA Labs APM-Growth assignment · Challenge B: Sponsorship growth</span><span>Model: model/sponsorship_model.py · Live product: Sponsorship Growth Center · {n}/3</span></div>'
+foot = lambda n: f'<div class="foot"><span>{name_block} · RISA Labs APM-Growth assignment · Challenge B: Sponsorship growth</span><span>Model: model/sponsorship_model.py · Live product: risa-sponsorship-growth-center-chi.vercel.app · {n}/3</span></div>'
 
 slide1 = f"""
 <section class="slide">
@@ -101,9 +103,9 @@ slide1 = f"""
     </div>
     <div style="display:flex;flex-direction:column;gap:14px">
       <div class="kpi3">
-        <div style="background:#f1f5f9"><div class="lab">Status quo</div><div class="big">{L(steps[0][1])}</div><div class="sub">Same funnel, invoices raised after the event: ~23% of value lands before the fest</div></div>
-        <div style="background:#eef2ff"><div class="lab">Base case</div><div class="big" style="color:#4f46e5">{L(B['cash'])}</div><div class="sub">{B['signed']:.0f} deals · {L(B['value'])} signed · {B['cash']/B['value']:.0%} collected pre-fest</div></div>
-        <div style="background:#f0fdfa"><div class="lab">Stretch</div><div class="big" style="color:#0d9488">{L(stretch_cash)}</div><div class="sub">≈{S_deals:.0f} deals · {L(S_value)} signed (inventory-capped) · {stretch_cash/S_value:.0%} collected</div></div>
+        <div style="background:#F6F7F8"><div class="lab">Status quo</div><div class="big">{L(steps[0][1])}</div><div class="sub">Same funnel, invoices raised after the event: ~23% of value lands before the fest</div></div>
+        <div style="background:#E6EDFF"><div class="lab">Base case</div><div class="big" style="color:#0A55FF">{L(B['cash'])}</div><div class="sub">{B['signed']:.0f} deals · {L(B['value'])} signed · {B['cash']/B['value']:.0%} collected pre-fest</div></div>
+        <div style="background:#F6F7F8"><div class="lab">Stretch</div><div class="big" style="color:#0A55FF">{L(stretch_cash)}</div><div class="sub">≈{S_deals:.0f} deals · {L(S_value)} signed (inventory-capped) · {stretch_cash/S_value:.0%} collected</div></div>
       </div>
       <div class="box"><h3>Funnel model: prospects → conversations → proposals → signed → cash</h3>
         <table><tr><th>Channel</th><th class="n">Prospects</th><th class="n">→ Conv.</th><th class="n">→ Proposal</th><th class="n">→ Signed</th><th class="n">Avg deal</th><th class="n">Signed ₹</th><th class="n">Cash ₹</th><th>Evidence → assumption</th></tr>
@@ -112,7 +114,7 @@ slide1 = f"""
         <tr><td><b>Inbound + self-serve</b></td><td class="n">45</td><td class="n">65%</td><td class="n">55%</td><td class="n">50%</td><td class="n">₹0.70L</td><td class="n">₹5.6L</td><td class="n">₹4.1L</td><td class="src">Data: 76% meet, 7/7 won → 50%</td></tr>
         <tr><td><b>Targeted cold</b></td><td class="n">200</td><td class="n">12%</td><td class="n">60%</td><td class="n">15%</td><td class="n">₹1.00L</td><td class="n">₹2.2L</td><td class="n">₹1.3L</td><td class="src">Data: 8–27% meet, 0/33 won (26 stalled) → 15%</td></tr>
         <tr class="total"><td>Base total</td><td class="n">{B['pool']}</td><td class="n">{B['conv']:.0f}</td><td class="n">{B['prop']:.0f}</td><td class="n">{B['signed']:.0f}</td><td class="n">{L(B['value']/B['signed'])}</td><td class="n">{L(B['value'])}</td><td class="n">{L(B['cash'])}</td><td class="src">Stage rates {B['conv']/B['pool']:.0%} → {B['prop']/B['conv']:.0%} → {B['signed']/B['prop']:.0%}</td></tr>
-        <tr class="total" style="background:#f0fdfa"><td>Stretch (demand)</td><td class="n">{S['pool']}</td><td class="n">{S['conv']:.0f}</td><td class="n">{S['prop']:.0f}</td><td class="n">{S['signed']:.0f}</td><td class="n">{L(S['value']/S['signed'])}</td><td class="n">{L(S['value'])}</td><td class="n">{L(steps[-1][1])}</td><td class="src">Capped at 90% of inventory → {L(S_value)} signed, {L(stretch_cash)} cash</td></tr></table>
+        <tr class="total" style="background:#F6F7F8"><td>Stretch (demand)</td><td class="n">{S['pool']}</td><td class="n">{S['conv']:.0f}</td><td class="n">{S['prop']:.0f}</td><td class="n">{S['signed']:.0f}</td><td class="n">{L(S['value']/S['signed'])}</td><td class="n">{L(S['value'])}</td><td class="n">{L(steps[-1][1])}</td><td class="src">Capped at 90% of inventory → {L(S_value)} signed, {L(stretch_cash)} cash</td></tr></table>
         <p class="src" style="margin-top:8px">Cash = signed × (1 − 4% post-signing churn, from the dataset's 1/25) × pre-fest collection rate × (1 − 2% TDS). Collection rate: startups 85% (stretch 92%), corporates 45% (55%), weighted by each channel's startup share. Avg deal = dataset ₹93K × 0.75–1.4 by channel/tier mix.</p></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:14px">
@@ -152,8 +154,8 @@ ideas = [
      '224 cold emails → 8% meetings, 0 of 33 cold deals won', contrib[5], f'Capped at 2 h/week · +{hours[5]:.0f} h', '2-week test, then decide',
      '100 contacts. Keep only if ≥10% meetings and ≥2 proposals', 'r', 'CAP / TEST'),
 ]
-rows2 = ''.join(f"""<tr><td><span class="rank {'low' if r == 5 else ''}">{r}</span></td><td style="width:27%"><b style="font-size:17px">{t}</b><div style="font-size:14.5px;color:#334155;margin-top:3px">{what}</div></td>
-  <td style="width:15%;font-size:14.5px">{why}</td><td class="n" style="font-size:22px;font-weight:800;color:#0d9488">+{L(c)}</td><td style="font-size:14.5px">{bud}</td><td style="font-size:14.5px">{tl}</td><td style="font-size:14.5px;width:18%">{test}</td>
+rows2 = ''.join(f"""<tr><td><span class="rank {'low' if r == 5 else ''}">{r}</span></td><td style="width:27%"><b style="font-size:17px">{t}</b><div style="font-size:14.5px;color:#2B2D31;margin-top:3px">{what}</div></td>
+  <td style="width:15%;font-size:14.5px">{why}</td><td class="n" style="font-size:22px;font-weight:800;color:#0A55FF">+{L(c)}</td><td style="font-size:14.5px">{bud}</td><td style="font-size:14.5px">{tl}</td><td style="font-size:14.5px;width:18%">{test}</td>
   <td><span class="tag t-{tg}">{verdict}</span></td></tr>""" for r, t, what, why, c, bud, tl, test, tg, verdict in ideas)
 
 ease = {1: 4, 2: 3, 3: 3, 4: 3, 5: 4}
@@ -221,7 +223,7 @@ slide3 = f"""
         <li><b>Win probability by stage × channel</b>, re-learned weekly from resolved deals.</li></ul></div>
       <div class="box"><h3>Cause → effect we are betting on</h3><p>The warm path drives meetings and proposals (volume). <b>Payment terms</b> turn signed value into cash. <b>Packaging</b> turns scarce slots into price. If intros dry up, coverage falls 2–3 weeks before signings do. If terms are rejected, signature→cash time rises first. Both show on the dashboard before they show in the final number.</p>
         <p class="src" style="margin-top:8px">Monday ritual: set the dashboard to "as of last Sunday", read verdicts and diagnostics in order, turn decisions into owned tasks, and check next week that they moved.</p></div>
-      <div class="box teal"><h3>Growth Center + AI copilot in the loop</h3><img src="data:image/png;base64,{SHOT}" style="width:100%;max-height:255px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid #99f6e4;margin-bottom:6px"><ul>
+      <div class="box teal"><h3>Growth Center + AI copilot in the loop</h3><img src="data:image/png;base64,{SHOT}" style="width:100%;max-height:255px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid #E3E5E9;margin-bottom:6px"><ul>
         <li><b>As-of snapshots</b> (no hindsight leakage) plus <b>coded Scale/Fix/Stop verdicts and diagnostics</b>, each with its evidence and rule.</li>
         <li><b>Copilot</b> queries the live data, shows its evidence, says when the data cannot answer, and drafts tasks and payments that save only after human confirmation. A <b>reallocation simulator</b> tests hour shifts first.</li>
         </ul></div>
