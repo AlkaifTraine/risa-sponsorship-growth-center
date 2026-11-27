@@ -7,7 +7,7 @@ import { Copilot, aiStatus } from './copilot.js';
 // ---------------------------------------------------------------------------------------------
 // State & helpers
 // ---------------------------------------------------------------------------------------------
-const S = { asOfDate: null, route: 'overview', charts: {}, filters: { pipe: {}, brands: {}, tasks: {} }, drawerOpen: false, ai: null };
+const S = { asOfDate: null, route: 'overview', charts: {}, filters: { pipe: {}, brands: {}, tasks: {} }, drawerOpen: false, ai: null, prevNums: {}, intro: true, flash: null, replay: null, aiSeen: new Set() };
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,9 +25,34 @@ const vLabel = v => ({ SCALE: 'Scale', FIX: 'Fix', STOP: 'Stop', KEEP: 'Keep', '
 const FL = k => { const m = { owner_name: 'Owner', due_date: 'Due date', opportunity_id: 'Deal', campaign_id: 'Campaign', amount_inr: 'Amount (₹)', paid_on: 'Paid on', team_hours_per_week: 'Team hours per week', budget_inr: 'Budget (₹)', spent_inr: 'Spent (₹)', proposed_value_inr: 'Proposed value (₹)', confirmed_value_inr: 'Confirmed value (₹)', related_type: 'Related to', related_id: 'Related ID' }; return m[k] || (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ')); };
 const badge = (cls, text) => `<span class="badge b-${esc(cls)}">${esc(text ?? cls)}</span>`;
 
-function toast(msg, err = false) {
+// ---------- motion helpers ----------
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FMT = { inr: v => inr(v), pct: v => pct(v), int: v => n(Math.round(v)) };
+/** A number that counts from its previous value when the page re-renders. */
+const NUM = (key, val, fmt = 'int') => val == null || Number.isNaN(+val) ? FMT[fmt](val) : `<span class="num-t" data-num="${val}" data-key="${key}" data-fmt="${fmt}">${FMT[fmt](val)}</span>`;
+function tweenNums(root, intro = false) {
+  $$('[data-num]', root).forEach(el => {
+    const key = el.dataset.key, to = +el.dataset.num, F = FMT[el.dataset.fmt] || FMT.int;
+    const from = intro ? 0 : (S.prevNums[key] ?? to); S.prevNums[key] = to;
+    if (reduceMotion() || from === to) { el.textContent = F(to); return; }
+    const t0 = performance.now(), d = intro ? 900 : 600;
+    el.textContent = F(from);
+    const step = now => { const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 3); el.textContent = F(from + (to - from) * e); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+const snapNums = root => $$('[data-num]', root).forEach(el => { S.prevNums[el.dataset.key] = +el.dataset.num; });
+function setAsOf(d) {
+  S.asOfDate = d || null; $('#asof-date').value = d || '';
+  const opt = [...$('#asof-preset').options].find(o => o.value === (d || ''));
+  $('#asof-preset').value = opt ? opt.value : (d ? 'custom' : ''); $('.asof').classList.toggle('custom', !opt && !!d);
+  render();
+}
+
+function toast(msg, err = false, action = null) {
   const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg;
-  $('#toast').appendChild(t); setTimeout(() => t.remove(), err ? 6000 : 3000);
+  if (action) { const b = document.createElement('button'); b.className = 'toast-act'; b.textContent = action.label; b.addEventListener('click', () => { t.remove(); action.run(); }); t.appendChild(b); }
+  $('#toast').appendChild(t); setTimeout(() => t.remove(), err ? 6000 : action ? 7000 : 3000);
 }
 function modal(title, bodyHTML, { wide = false } = {}) {
   const root = $('#modal-root');
@@ -82,13 +107,10 @@ async function boot() {
     const v = e.target.value;
     $('.asof').classList.toggle('custom', v === 'custom');
     if (v === 'custom') { $('#asof-date').showPicker?.(); return; }
-    S.asOfDate = v || null; $('#asof-date').value = v || ''; render();
+    setAsOf(v || null);
   });
-  $('#asof-date').addEventListener('change', e => {
-    S.asOfDate = e.target.value || null;
-    const opt = [...$('#asof-preset').options].find(o => o.value === S.asOfDate);
-    $('#asof-preset').value = opt ? opt.value : (S.asOfDate ? 'custom' : ''); $('.asof').classList.toggle('custom', !opt && !!S.asOfDate); render();
-  });
+  $('#asof-date').addEventListener('change', e => setAsOf(e.target.value || null));
+  initCmdk();
   $('#toggle-copilot').addEventListener('click', () => toggleDrawer());
   window.addEventListener('hashchange', route);
   onChange(() => { render(); });
@@ -122,7 +144,10 @@ const ROUTES = {
 };
 function route() {
   const r = (location.hash.replace('#/', '') || 'overview').split('?')[0];
+  const prev = S.route;
   S.route = ROUTES[r] ? r : 'overview';
+  if (S.route !== prev) S.intro = true;
+  stopReplay(false);
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === S.route));
   if (S.route === 'copilot') toggleDrawer(false);
   $('#toggle-copilot').hidden = S.route === 'copilot';
@@ -152,11 +177,111 @@ function snapshotBanner(extra = '') {
 // ---------------------------------------------------------------------------------------------
 // Overview
 // ---------------------------------------------------------------------------------------------
+// The season runs 15 Jan to 20 Apr 2025; the last timeline stop is "now" (all records plus app edits).
+const SEASON = { start: '2025-01-15', end: '2025-04-20', marks: [['2025-03-15', 'Plan revised'], ['2025-04-12', 'Festival']] };
+const dayMs = 86400000;
+const seasonDays = () => Math.round((Date.parse(SEASON.end) - Date.parse(SEASON.start)) / dayMs);
+const idxToDate = i => i > seasonDays() ? null : new Date(Date.parse(SEASON.start) + i * dayMs).toISOString().slice(0, 10);
+const dateToIdx = d => d == null ? seasonDays() + 1 : Math.max(0, Math.min(seasonDays(), Math.round((Date.parse(d) - Date.parse(SEASON.start)) / dayMs)));
+
+function heroModel(cut) {
+  const o = M.overview(cut), p = o.pipeline, t = o.target;
+  const expWins = M.pipeline(cut).filter(x => x.is_open).reduce((s, x) => s + x.win_probability, 0);
+  const collectible = o.cash.max_collectible_from_confirmed_cash_deals_inr || 0;
+  const goal = t ? t.confirmed_partnerships_goal : Math.max(p.confirmed_partnerships, 1);
+  const conf = p.confirmed_partnerships;
+  return { o, p, t, expWins, collectible, goal, conf, exp: Math.round(expWins), gap: t ? Math.max(0, t.confirmed_gap) : 0,
+    cashFrac: collectible ? Math.min(1, o.cash.cash_recorded_inr / collectible) : 0 };
+}
+const RING_R = 80, RING_C = 2 * Math.PI * RING_R;
+function heroParts(m, asOf) {
+  const { p, t, goal, conf, exp, gap } = m;
+  return {
+    eyebrow: `${asOf ? `As of the end of ${fmtDate(asOf)}` : 'Live, including your edits'}${t ? `, measured against the ${esc(t.version.replace(/ plan$/i, ''))} plan` : ''}`,
+    head: t ? (gap > 0 ? `${NUM('h-gap', gap)} more sponsors to reach the goal of ${goal}.` : `Goal of ${goal} sponsors reached. Now collect the cash.`)
+            : `${NUM('h-conf', conf)} sponsors confirmed so far.`,
+    legend: `<span><i style="background:#eef0ff"></i>${conf} confirmed</span><span><i style="background:rgba(154,165,255,.7)"></i>${exp} expected from open deals</span><span><i style="background:rgba(255,255,255,.12)"></i>${Math.max(0, goal - conf - exp)} still unaccounted for</span>`,
+    stats: `<span><b>${NUM('h-signed', p.confirmed_value_inr, 'inr')}</b>signed value</span>
+      <span><b>${NUM('h-weighted', p.weighted_open_value_inr, 'inr')}</b>weighted open pipeline</span>
+      <span><b>${NUM('h-stale', p.stale_open_opportunities)}</b>deals stuck over 14 days</span>
+      <span><b>${NUM('h-avg', p.avg_confirmed_deal_inr, 'inr')}</b>average deal</span>`,
+    ring: `<b>${NUM('h-cash', m.o.cash.cash_recorded_inr, 'inr')}</b><span>cash in the bank</span>`,
+    cap: `${pct(m.cashFrac)} of the ${inr(m.collectible)} owed by confirmed cash sponsors`,
+  };
+}
+function slotClass(m, i) { return i < m.conf ? (i >= m.goal ? 'over' : 'on') : i < m.conf + m.exp ? 'exp' : ''; }
+function paintSlots(box, m, { stagger = false } = {}) {
+  const count = Math.max(m.goal, m.conf);
+  if (box.children.length !== count) {
+    box.style.gridTemplateColumns = `repeat(${Math.min(count, 32)},1fr)`;
+    box.innerHTML = Array.from({ length: count }, () => '<span class="slot"></span>').join('');
+  }
+  box.setAttribute('aria-label', `${m.conf} of ${m.goal} sponsor slots confirmed`);
+  [...box.children].forEach((el, i) => {
+    const cls = slotClass(m, i);
+    el.title = cls === 'on' || cls === 'over' ? 'Confirmed' : cls === 'exp' ? 'Expected from open pipeline' : 'Still to win';
+    if ((el.dataset.s || '') === cls) return;
+    const apply = () => { el.className = `slot ${cls}${(cls === 'on' || cls === 'over') && !reduceMotion() ? ' pop' : ''}`; el.dataset.s = cls; };
+    if (stagger && !reduceMotion()) setTimeout(apply, 260 + i * 30); else apply();
+  });
+}
+function paintHero(m, asOf, { instant = false } = {}) {
+  const hero = $('#hero'); if (!hero) return;
+  const parts = heroParts(m, asOf);
+  $('#h-eyebrow').innerHTML = parts.eyebrow; $('#h-head').innerHTML = parts.head; $('#h-legend').innerHTML = parts.legend;
+  $('#h-stats').innerHTML = parts.stats; $('#h-ringc').innerHTML = parts.ring; $('#h-cap').innerHTML = parts.cap;
+  $('#h-ringfg').setAttribute('stroke-dashoffset', RING_C * (1 - m.cashFrac));
+  paintSlots($('#h-slots'), m);
+  if (instant) snapNums(hero); else tweenNums(hero);
+}
+function replayLabel(i) { const d = idxToDate(i); return d ? fmtDate(d) : 'Now'; }
+
+function bindReplay() {
+  const range = $('#rp-range'), btn = $('#rp-play'), lab = $('#rp-date');
+  if (!range) return;
+  let raf = 0;
+  const scrubTo = i => {
+    range.value = i; lab.textContent = replayLabel(i);
+    range.style.setProperty('--p', `${i / range.max * 100}%`);
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => { const d = idxToDate(i); paintHero(heroModel(M.cutoff(d)), d, { instant: true }); });
+  };
+  range.addEventListener('input', () => { stopReplay(false); $('#view').classList.add('replaying'); scrubTo(+range.value); });
+  range.addEventListener('change', () => { $('#view').classList.remove('replaying'); setAsOf(idxToDate(+range.value)); });
+  btn.addEventListener('click', () => S.replay ? stopReplay(true) : startReplay());
+  S._scrubTo = scrubTo;
+}
+function startReplay() {
+  const range = $('#rp-range'); if (!range) return;
+  if (reduceMotion()) { setAsOf(null); return; }
+  let i = +range.value >= +range.max ? 0 : +range.value;
+  $('#view').classList.add('replaying'); $('#hero').classList.add('playing');
+  $('#rp-play').setAttribute('aria-label', 'Pause replay');
+  let last = performance.now();
+  const STEP_MS = 75; // one day every 75 ms: the whole season in about 7 seconds
+  const tick = now => {
+    if (!S.replay || !range.isConnected) return;
+    if (now - last >= STEP_MS) { last = now; i += 1; S._scrubTo(i); if (i >= +range.max) { stopReplay(true); return; } }
+    S.replay = requestAnimationFrame(tick);
+  };
+  S._scrubTo(i);
+  S.replay = requestAnimationFrame(tick);
+}
+function stopReplay(commit) {
+  if (!S.replay) return;
+  cancelAnimationFrame(S.replay); S.replay = null;
+  const range = $('#rp-range');
+  $('#view')?.classList.remove('replaying'); $('#hero')?.classList.remove('playing');
+  if (commit && range) setAsOf(idxToDate(+range.value));
+}
+
 function renderOverview(v) {
-  const o = M.overview(A()), p = o.pipeline, t = o.target, f = o.funnel;
+  const intro = S.intro; S.intro = false;
+  const m = heroModel(A());
+  const o = m.o, p = m.p, t = m.t, f = o.funnel;
   const findings = diagnostics(A());
-  const kpi = (l, val, s, frac, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${val}</div><div class="s">${s}</div>${frac != null ? `<div class="bar"><i style="width:${Math.min(100, Math.max(0, frac * 100))}%"></i></div>` : ''}</div>`;
-  const expWins = M.pipeline(A()).filter(x => x.is_open).reduce((s, x) => s + x.win_probability, 0);
+  const kpi = (l, val, s, frac, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${val}</div><div class="s">${s}</div>${frac != null ? `<div class="bar"><i style="--w:${Math.min(100, Math.max(0, frac * 100))}%"></i></div>` : ''}</div>`;
+  const expWins = m.expWins;
   const wk = M.weeklySeries(A());
   const delta = (key) => {
     if (wk.length < 2) return '';
@@ -164,45 +289,44 @@ function renderOverview(v) {
     if (!d) return '';
     return `<span class="delta ${d > 0 ? 'up' : 'down'}" title="Change over the last week">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} this week</span>`;
   };
-  const collectible = o.cash.max_collectible_from_confirmed_cash_deals_inr || 0;
-  const cashFrac = collectible ? Math.min(1, o.cash.cash_recorded_inr / collectible) : 0;
-  const goal = t ? t.confirmed_partnerships_goal : Math.max(p.confirmed_partnerships, 1);
-  const conf = p.confirmed_partnerships, exp = Math.round(expWins);
-  const nSlots = Math.max(goal, conf);
-  const slots = Array.from({ length: nSlots }, (_, i) => `<span class="slot ${i < conf ? (i >= goal ? 'over' : 'on') : i < conf + exp ? 'exp' : ''}" title="${i < conf ? 'Confirmed' : i < conf + exp ? 'Expected from open pipeline' : 'Still to win'}"></span>`).join('');
-  const R = 80, CIRC = 2 * Math.PI * R;
-  const gap = t ? Math.max(0, t.confirmed_gap) : 0;
-  const headline = t
-    ? (gap > 0 ? `<span class="num">${gap}</span> more sponsors to reach the goal of ${goal}.` : `Goal of ${goal} sponsors reached. Now collect the cash.`)
-    : `<span class="num">${conf}</span> sponsors confirmed so far.`;
-  const topFinding = findings[0];
+  const cashFrac = m.cashFrac, goal = m.goal, conf = m.conf;
+  const parts = heroParts(m, S.asOfDate);
+  const days = seasonDays(), cur = dateToIdx(S.asOfDate);
+  v.classList.toggle('intro', intro && !reduceMotion());
   v.innerHTML = `
-    <section class="hero" aria-label="Target status">
+    <section class="hero" id="hero" aria-label="Target status">
       <div>
-        <p class="eyebrow">${S.asOfDate ? `As of the end of ${fmtDate(S.asOfDate)}` : 'Live, including your edits'}${t ? `, measured against the ${esc(t.version.replace(/ plan$/i, ''))} plan` : ''}</p>
-        <h2>${headline}</h2>
-        <div class="slots" style="grid-template-columns:repeat(${Math.min(nSlots, 32)},1fr)" aria-label="${conf} of ${goal} sponsor slots confirmed">${slots}</div>
-        <div class="slot-legend"><span><i style="background:#eef0ff"></i>${conf} confirmed</span><span><i style="background:rgba(154,165,255,.7)"></i>${exp} expected from open deals</span><span><i style="background:rgba(255,255,255,.12)"></i>${Math.max(0, goal - conf - exp)} still unaccounted for</span></div>
-        <div class="hero-stats">
-          <span><b>${inr(p.confirmed_value_inr)}</b>signed value</span>
-          <span><b>${inr(p.weighted_open_value_inr)}</b>weighted open pipeline</span>
-          <span><b>${p.stale_open_opportunities}</b>deals stuck over 14 days</span>
-          <span><b>${inr(p.avg_confirmed_deal_inr)}</b>average deal</span>
-        </div>
+        <p class="eyebrow" id="h-eyebrow">${parts.eyebrow}</p>
+        <h2 id="h-head">${parts.head}</h2>
+        <div class="slots" id="h-slots"></div>
+        <div class="slot-legend" id="h-legend">${parts.legend}</div>
+        <div class="hero-stats" id="h-stats">${parts.stats}</div>
       </div>
       <div class="ring-wrap">
-        <div class="ring-box"><svg class="ring" viewBox="0 0 190 190" aria-hidden="true"><circle class="bg" cx="95" cy="95" r="${R}"/><circle class="fg" cx="95" cy="95" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC * (1 - cashFrac)}" transform="rotate(-90 95 95)"/></svg>
-        <div class="ring-center"><b>${inr(o.cash.cash_recorded_inr)}</b><span>cash in the bank</span></div></div>
-        <p class="ring-cap">${pct(cashFrac)} of the ${inr(collectible)} owed by confirmed cash sponsors</p>
+        <div class="ring-box"><svg class="ring" viewBox="0 0 190 190" aria-hidden="true"><circle class="bg" cx="95" cy="95" r="${RING_R}"/><circle class="fg" id="h-ringfg" cx="95" cy="95" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${intro ? RING_C : RING_C * (1 - cashFrac)}" transform="rotate(-90 95 95)"/></svg>
+        <div class="ring-center" id="h-ringc">${parts.ring}</div></div>
+        <p class="ring-cap" id="h-cap">${parts.cap}</p>
+      </div>
+      <div class="replay">
+        <button class="rp-play" id="rp-play" aria-label="Replay the season" title="Replay the season, day by day"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M8 5v14M16 5v14"/></svg></button>
+        <div class="rp-track">
+          <input type="range" id="rp-range" min="0" max="${days + 1}" step="1" value="${cur}" style="--p:${cur / (days + 1) * 100}%" aria-label="Move through the season" />
+          <div class="rp-marks" aria-hidden="true">
+            <span style="left:0%">15 Jan</span>
+            ${SEASON.marks.map(([d, l]) => `<span class="mk" style="left:${dateToIdx(d) / (days + 1) * 100}%">${l}</span>`).join('')}
+            <span style="left:100%">Now</span>
+          </div>
+        </div>
+        <span class="rp-date" id="rp-date">${replayLabel(cur)}</span>
       </div>
     </section>
     <div class="kpis">
-      ${kpi('Confirmed sponsors', `${conf}${t ? `<span class="muted"> / ${goal}</span>` : ''}${delta('confirmed')}`, t ? `${pct(t.confirmed_attainment)} of goal` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Signed value', inr(p.confirmed_value_inr), `<b>${inr(p.confirmed_cash_type_value_inr)}</b> cash, ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
-      ${kpi('Cash collected', inr(o.cash.cash_recorded_inr), `${o.cash.deals_with_payment} of ${conf} sponsors have paid`, cashFrac, 'cashk')}
-      ${kpi('Qualified brands', `${f.qualified_brands}${t ? `<span class="muted"> / ${t.qualified_brands_goal}</span>` : ''}${delta('qualified')}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Open pipeline', inr(p.open_value_inr), `${p.open_opportunities} deals, <b>${p.stale_open_opportunities} stale</b>`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
-      ${kpi('Win rate', pct(p.win_rate_resolved), `${conf} won, ${p.lost} lost, ${p.withdrawn} withdrawn`, p.win_rate_resolved)}
+      ${kpi('Confirmed sponsors', `${NUM('k-conf', conf)}${t ? `<span class="muted"> / ${goal}</span>` : ''}${delta('confirmed')}`, t ? `${pct(t.confirmed_attainment)} of goal` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Signed value', NUM('k-signed', p.confirmed_value_inr, 'inr'), `<b>${inr(p.confirmed_cash_type_value_inr)}</b> cash, ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
+      ${kpi('Cash collected', NUM('k-cash', o.cash.cash_recorded_inr, 'inr'), `${o.cash.deals_with_payment} of ${conf} sponsors have paid`, cashFrac, 'cashk')}
+      ${kpi('Qualified brands', `${NUM('k-qual', f.qualified_brands)}${t ? `<span class="muted"> / ${t.qualified_brands_goal}</span>` : ''}${delta('qualified')}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Open pipeline', NUM('k-open', p.open_value_inr, 'inr'), `${p.open_opportunities} deals, <b>${p.stale_open_opportunities} stale</b>`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
+      ${kpi('Win rate', NUM('k-win', p.win_rate_resolved, 'pct'), `${conf} won, ${p.lost} lost, ${p.withdrawn} withdrawn`, p.win_rate_resolved)}
     </div>
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><h2>From prospect to cash</h2><p class="hint">Brands first, then deals. Each percentage is conversion from the step above.</p></div></div>
@@ -238,9 +362,9 @@ function renderOverview(v) {
   const steps = [['Prospect brands', f.prospects_brands], ['Reached', f.reached_brands], ['In conversation', f.conversation_brands], ['Meeting held', f.meeting_held_brands],
     ['Qualified (latest)', f.qualified_brands], ['Opportunities', f.opportunities], ['Reached proposal', f.opportunities_reached_proposal], ['Confirmed', f.confirmed_partnerships]];
   const max = Math.max(1, f.prospects_brands);
-  $('#funnel').innerHTML = steps.map((s, i) => `<div class="fstep"><div class="name">${s[0]}</div><div class="track"><div class="fill" style="width:${Math.max(3, s[1] / max * 100)}%">${n(s[1])}</div></div>
+  $('#funnel').innerHTML = steps.map((s, i) => `<div class="fstep"><div class="name">${s[0]}</div><div class="track"><div class="fill" style="--w:${Math.max(3, s[1] / max * 100)}%;--i:${i}">${n(s[1])}</div></div>
       <div class="conv">${i ? pct(steps[i - 1][1] ? s[1] / steps[i - 1][1] : null) : ''}</div></div>`).join('') +
-    `<div class="fstep"><div class="name">Cash collected</div><div class="track"><div class="fill cash" style="width:${Math.max(3, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr * 100 * (f.confirmed_partnerships / max) : 3)}%">${inr(o.cash.cash_recorded_inr)}</div></div><div class="conv" title="Share of collectible cash">${pct(o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0)} ₹</div></div>`;
+    `<div class="fstep"><div class="name">Cash collected</div><div class="track"><div class="fill cash" style="--i:8;--w:${Math.max(3, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr * 100 * (f.confirmed_partnerships / max) : 3)}%">${inr(o.cash.cash_recorded_inr)}</div></div><div class="conv" title="Share of collectible cash">${pct(o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0)} ₹</div></div>`;
 
   // trend
   const w = wk;
@@ -273,6 +397,11 @@ function renderOverview(v) {
     taskModal({ title: x.action.split('.')[0].slice(0, 90), description: `${x.title}\n\nEvidence: ${x.evidence}\nAction: ${x.action}`, priority: x.severity === 'high' ? 'high' : 'medium',
       related_type: x.campaign_id ? 'campaign' : 'segment', related_id: x.campaign_id || x.id, related_name: x.title, rationale: `Diagnostic rule: ${x.rule}` });
   }));
+  paintSlots($('#h-slots'), m, { stagger: intro });
+  if (intro) requestAnimationFrame(() => requestAnimationFrame(() => $('#h-ringfg')?.setAttribute('stroke-dashoffset', RING_C * (1 - cashFrac))));
+  tweenNums(v, intro);
+  bindReplay();
+  if (S.autoplay) { S.autoplay = false; setTimeout(startReplay, 400); }
   $('#ask-diag').addEventListener('click', () => askCopilot('Look at the current diagnostics and tell me the 3 actions that would add the most to our target and cash collection, with evidence. Then propose tasks for them.'));
 }
 
@@ -384,6 +513,114 @@ function oppTable(opps) {
 }
 function bindOppRows(el) { $$('[data-opp]', el).forEach(tr => tr.addEventListener('click', () => oppModal(tr.dataset.opp))); }
 
+
+/** Native drag and drop between kanban columns. `attr` is the card's data attribute (opp | t). */
+function bindBoard(root, attr, onDrop) {
+  let dragId = null;
+  $$(`[data-${attr}][draggable="true"]`, root).forEach(card => {
+    card.addEventListener('dragstart', e => { dragId = card.dataset[attr]; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
+      requestAnimationFrame(() => card.classList.add('dragging')); root.classList.add('is-dragging'); });
+    card.addEventListener('dragend', () => { card.classList.remove('dragging'); root.classList.remove('is-dragging'); $$('.col.over', root).forEach(c => c.classList.remove('over')); });
+  });
+  $$('.col[data-col]', root).forEach(col => {
+    col.addEventListener('dragover', e => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; col.classList.add('over'); });
+    col.addEventListener('dragleave', e => { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); });
+    col.addEventListener('drop', async e => { e.preventDefault(); col.classList.remove('over'); const id = dragId; dragId = null; if (!id) return;
+      try { await onDrop(id, col.dataset.col); } catch (err) { toast(err.message, true); } });
+  });
+  setTimeout(() => { S.flash = null; }, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search and jump (Cmd/Ctrl + K)
+// ---------------------------------------------------------------------------------------------
+const CK = { open: false, items: [], active: 0 };
+function cmdkItems(q) {
+  const ql = q.trim().toLowerCase();
+  const hit = (...xs) => !ql || xs.some(x => String(x || '').toLowerCase().includes(ql));
+  const go = r => () => { location.hash = '#/' + r; };
+  const out = [];
+  const ask = ql.length > 2 ? [{ group: 'Growth analyst', label: `Ask: “${q.trim()}”`, kind: 'Ask', run: () => askCopilot(q.trim()) }] : [];
+  const looksLikeQuestion = /\?|^(how|what|why|which|where|when|who|should|can|show|compare|create|draft)\b/i.test(q.trim());
+  if (looksLikeQuestion) out.push(...ask);
+  out.push(...Object.entries(ROUTES).filter(([r, [t, sub]]) => hit(t, sub)).map(([r, [t, sub]]) => ({ group: 'Go to', label: t, hint: sub, kind: 'Page', run: go(r) })));
+  const actions = [
+    { label: 'Replay the season', hint: 'Watch sponsors land, day by day', run: () => { if (S.route !== 'overview') { S.autoplay = true; location.hash = '#/overview'; } else startReplay(); } },
+    { label: 'New task', hint: 'Assign an owner and a due date', run: () => taskModal({}) },
+    { label: 'New opportunity', hint: 'Open a deal for a brand', run: () => newOppModal() },
+    { label: 'View as of 15 Mar 2025', hint: 'The day the plan was revised', run: () => setAsOf('2025-03-15') },
+    { label: 'View as of 11 Apr 2025', hint: 'The eve of the festival', run: () => setAsOf('2025-04-11') },
+    { label: 'View today, with all edits', hint: 'Back to the live numbers', run: () => setAsOf(null) },
+  ].filter(a => hit(a.label, a.hint)).map(a => ({ ...a, group: 'Actions', kind: 'Action' }));
+  out.push(...actions);
+  if (ql) {
+    const deals = M.pipeline(A()).filter(x => hit(x.brand_name, x.opportunity_id, x.owner_name)).slice(0, 5)
+      .map(x => ({ group: 'Deals', label: x.brand_name, hint: `${stageLabel(x.stage)}, ${inr(x.stage === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr)}, ${x.owner_name || 'unassigned'}`, kind: x.opportunity_id, run: () => oppModal(x.opportunity_id) }));
+    const brands = all(`SELECT brand_id, brand_name, industry, owner_name FROM brands`).filter(b => hit(b.brand_name, b.brand_id, b.industry)).slice(0, 5)
+      .map(b => ({ group: 'Brands', label: b.brand_name, hint: `${b.industry || ''}${b.owner_name ? `, owned by ${b.owner_name}` : ''}`, kind: b.brand_id, run: () => brandModal(b.brand_id) }));
+    const camps = all(`SELECT sponsor_campaign_id id, campaign_name n, channel FROM campaigns`).filter(c => hit(c.n, c.id, c.channel)).slice(0, 4)
+      .map(c => ({ group: 'Campaigns', label: c.n, hint: c.channel, kind: c.id, run: () => campaignModal(c.id) }));
+    const tasks = all(`SELECT * FROM tasks WHERE status != 'done'`).filter(t => hit(t.title, t.owner_name)).slice(0, 4)
+      .map(t => ({ group: 'Tasks', label: t.title, hint: `${t.owner_name || 'unassigned'}, due ${fmtDate(t.due_date)}`, kind: 'Task', run: () => taskModal(t) }));
+    out.push(...deals, ...brands, ...camps, ...tasks);
+  }
+  if (!looksLikeQuestion) out.push(...ask);
+  return out;
+}
+function cmdkRender() {
+  const root = $('#cmdk'); if (!root) return;
+  const list = $('.ck-list', root);
+  if (!CK.items.length) { list.innerHTML = `<div class="ck-empty">Nothing matches. Press Enter to ask the analyst instead.</div>`; return; }
+  let g = null;
+  list.innerHTML = CK.items.map((it, i) => {
+    const head = it.group !== g ? `<div class="ck-group">${esc(it.group)}</div>` : ''; g = it.group;
+    return `${head}<div class="ck-item ${i === CK.active ? 'on' : ''}" role="option" aria-selected="${i === CK.active}" data-i="${i}">
+      <span class="ck-label">${esc(it.label)}</span>${it.hint ? `<span class="ck-hint">${esc(it.hint)}</span>` : ''}<span class="ck-kind">${esc(it.kind || '')}</span></div>`;
+  }).join('');
+  $$('.ck-item', list).forEach(el => {
+    el.addEventListener('mousemove', () => { if (CK.active !== +el.dataset.i) { CK.active = +el.dataset.i; $$('.ck-item', list).forEach(x => x.classList.toggle('on', x === el)); } });
+    el.addEventListener('click', () => cmdkRun(+el.dataset.i));
+  });
+  $('.ck-item.on', list)?.scrollIntoView({ block: 'nearest' });
+}
+function cmdkRun(i) {
+  const it = CK.items[i]; const q = $('#cmdk input')?.value || '';
+  cmdkClose();
+  if (it) it.run(); else if (q.trim()) askCopilot(q.trim());
+}
+function cmdkOpen() {
+  if (CK.open) return; CK.open = true;
+  const el = document.createElement('div'); el.id = 'cmdk'; el.className = 'ck-bg';
+  el.innerHTML = `<div class="ck" role="dialog" aria-label="Search and jump"><div class="ck-in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+    <input placeholder="Search deals, brands, tasks, pages, or ask a question" aria-label="Search" autocomplete="off" spellcheck="false" /><kbd>Esc</kbd></div>
+    <div class="ck-list" role="listbox"></div>
+    <div class="ck-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span>Questions go to the analyst</span></div></div>`;
+  document.body.appendChild(el);
+  const input = $('input', el);
+  const update = () => { CK.items = cmdkItems(input.value); CK.active = 0; cmdkRender(); };
+  input.addEventListener('input', update);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); CK.active = Math.min(CK.items.length - 1, CK.active + 1); cmdkRender(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); CK.active = Math.max(0, CK.active - 1); cmdkRender(); }
+    else if (e.key === 'Enter') { e.preventDefault(); cmdkRun(CK.active); }
+    else if (e.key === 'Escape') { e.preventDefault(); cmdkClose(); }
+  });
+  el.addEventListener('mousedown', e => { if (e.target === el) cmdkClose(); });
+  update(); input.focus();
+}
+function cmdkClose() { CK.open = false; $('#cmdk')?.remove(); }
+function initCmdk() {
+  document.addEventListener('keydown', e => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); CK.open ? cmdkClose() : cmdkOpen(); }
+    else if (e.key === '/' && !typing && !CK.open) { e.preventDefault(); cmdkOpen(); }
+    else if (e.key === 'Escape' && CK.open) cmdkClose();
+  });
+  $('#open-cmdk')?.addEventListener('click', cmdkOpen);
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  $$('[data-modkey]').forEach(k => { k.textContent = mac ? '⌘K' : 'Ctrl K'; });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Pipeline
 // ---------------------------------------------------------------------------------------------
@@ -396,13 +633,14 @@ function renderPipeline(v) {
     <div class="row wrap"><div class="filters">
       <select id="pf-c"><option value="">All campaigns</option>${campaignOptions(f.campaign)}</select>
       <select id="pf-o"><option value="">All owners</option>${ownerOptions(f.owner)}</select>
-      <label class="small"><input type="checkbox" id="pf-s" ${f.stale ? 'checked' : ''}> Stale only (&gt;${M.STALE_DAYS} days in stage)</label></div>
+      <label class="small"><input type="checkbox" id="pf-s" ${f.stale ? 'checked' : ''}> Stale only (&gt;${M.STALE_DAYS} days in stage)</label>
+      <span class="muted small drag-hint">${S.asOfDate ? 'Viewing a past date, so cards are read-only.' : 'Drag a deal to another column to change its stage.'}</span></div>
       <div class="spacer" style="flex:1"></div><button class="btn primary" id="new-opp">+ New opportunity</button></div>
     <div class="kanban">${cols.map(s => {
       const list = opps.filter(x => x.stage === s);
       const val = list.reduce((a, x) => a + (s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr), 0);
-      return `<div class="col"><h3>${stageLabel(s)} <small>${list.length}, ${inr(val)}</small></h3>
-        ${list.map(x => `<div class="kcard ${x.is_stale ? 'stale' : ''}" data-opp="${x.opportunity_id}"><div class="kt">${esc(x.brand_name)}</div>
+      return `<div class="col" data-col="${s}"><h3>${stageLabel(s)} <small>${list.length}, ${inr(val)}</small></h3>
+        ${list.map(x => `<div class="kcard ${x.is_stale ? 'stale' : ''} ${S.flash === x.opportunity_id ? 'landed' : ''}" data-opp="${x.opportunity_id}" ${S.asOfDate ? '' : 'draggable="true"'}><div class="kt">${esc(x.brand_name)}</div>
           <div class="km"><b>${inr(s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr)}</b>${x.support_type === 'in_kind' ? badge('sim', 'in-kind') : ''}<span>${esc(x.sponsor_campaign_id)}</span></div><div class="km"><span class="who">${avatar(x.owner_name)}${esc(x.owner_name || 'Unassigned')}</span></div>
           <div class="km">${x.is_open ? `${x.days_in_stage} days in stage, ${pct(x.win_probability)} to win` : `since ${fmtDate(x.stage_since)}`}${x.is_stale ? ' ' + badge('medium', 'stale') : ''}
           ${s === 'partner_confirmed' && x.support_type !== 'in_kind' ? (x.cash_received_inr ? badge('good', 'paid ' + inr(x.cash_received_inr)) : badge('high', 'no cash logged')) : ''}</div></div>`).join('') || '<div class="empty small">Nothing here yet</div>'}
@@ -414,6 +652,15 @@ function renderPipeline(v) {
   $('#pf-s').addEventListener('change', e => { f.stale = e.target.checked; render(); });
   $('#new-opp').addEventListener('click', newOppModal);
   bindOppRows(v);
+  bindBoard(v, 'opp', async (id, to) => {
+    const cur = M.pipeline(M.LATEST).find(x => x.opportunity_id === id);
+    if (!cur || cur.stage === to) return;
+    await act.updateOpportunity({ opportunity_id: id, new_stage: to, note: 'Moved on the pipeline board' });
+    const total = M.overview(M.LATEST).pipeline.confirmed_partnerships;
+    S.flash = id;
+    toast(to === 'partner_confirmed' ? `${cur.brand_name} confirmed. ${total} sponsors signed.` : `${cur.brand_name} moved to ${stageLabel(to)}`, false,
+      { label: 'Undo', run: async () => { await act.updateOpportunity({ opportunity_id: id, new_stage: cur.stage, note: 'Undo board move' }); S.flash = id; toast('Move undone'); } });
+  });
   const led = all(`SELECT * FROM collections WHERE occurred_at <= $A ORDER BY occurred_at DESC`, { $A: A() });
   $('#ledger').innerHTML = led.length ? `<table class="t"><tr><th>Date</th><th>Brand</th><th>Opportunity</th><th>Kind</th><th class="n">Amount</th><th class="n">TDS</th><th>Due</th><th>Note</th></tr>
     ${led.map(c => `<tr class="click" data-opp="${c.opportunity_id}"><td>${fmtDate(c.occurred_at)}</td><td>${esc(c.brand_name)}</td><td>${c.opportunity_id}</td><td>${badge(c.kind === 'payment' ? 'good' : 'opportunity', c.kind)}</td><td class="n">${inr(c.amount_inr)}</td><td class="n">${c.tds_inr ? inr(c.tds_inr) : '–'}</td><td>${fmtDate(c.due_at)}</td><td>${esc(c.note || '')}</td></tr>`).join('')}</table>`
@@ -543,10 +790,10 @@ function renderTasks(v) {
   const counts = { open: tasks.filter(t => t.status !== 'done').length, overdue: tasks.filter(t => t.status !== 'done' && t.due_date && t.due_date < today).length, ai: tasks.filter(t => (t.created_by || '').startsWith('copilot')).length };
   v.innerHTML = `<div class="row wrap"><div class="filters"><select id="tf-o"><option value="">All owners</option>${ownerOptions(f.owner)}</select>
     <select id="tf-b"><option value="">Created by anyone</option><option value="copilot" ${f.by === 'copilot' ? 'selected' : ''}>Drafted by the analyst</option><option value="user" ${f.by === 'user' ? 'selected' : ''}>Created by team</option></select></div>
-    <span class="muted small">${counts.open} open, <b>${counts.overdue} overdue</b>, ${counts.ai} drafted by the analyst. Due dates are real (today is ${fmtDate(today)}).</span>
+    <span class="muted small">${counts.open} open, <b>${counts.overdue} overdue</b>, ${counts.ai} drafted by the analyst. Due dates are real (today is ${fmtDate(today)}). Drag a card to change its status.</span>
     <div style="flex:1"></div><button class="btn primary" id="new-task">+ New task</button></div>
-    <div class="kanban">${act.TASK_STATUS.map(s => { const list = tasks.filter(t => t.status === s); return `<div class="col"><h3>${TS_LABEL[s] || s} <small>${list.length}</small></h3>
-      ${list.map(t => `<div class="kcard ${t.status !== 'done' && t.due_date && t.due_date < today ? 'overdue' : ''}" data-t="${t.task_id}"><div class="kt">${esc(t.title)}</div>
+    <div class="kanban">${act.TASK_STATUS.map(s => { const list = tasks.filter(t => t.status === s); return `<div class="col" data-col="${s}"><h3>${TS_LABEL[s] || s} <small>${list.length}</small></h3>
+      ${list.map(t => `<div class="kcard ${t.status !== 'done' && t.due_date && t.due_date < today ? 'overdue' : ''} ${S.flash === t.task_id ? 'landed' : ''}" data-t="${t.task_id}" draggable="true"><div class="kt">${esc(t.title)}</div>
         <div class="km">${badge(t.priority)}<span>due ${fmtDate(t.due_date)}</span></div><div class="km"><span class="who">${avatar(t.owner_name)}${esc(t.owner_name || 'Unassigned')}</span>${(t.created_by || '').startsWith('copilot') ? badge('ai', 'analyst') : ''}</div>
         ${t.related_name ? `<div class="km">↳ ${esc(t.related_type)}: ${esc(t.related_name)}</div>` : ''}
         <div class="km" style="margin-top:6px"><select data-ts="${t.task_id}">${act.TASK_STATUS.map(x => `<option value="${x}" ${x === t.status ? 'selected' : ''}>${TS_LABEL[x] || x}</option>`).join('')}</select></div></div>`).join('') || '<div class="empty small">Nothing here yet</div>'}</div>`; }).join('')}</div>`;
@@ -554,6 +801,14 @@ function renderTasks(v) {
   $('#tf-b').addEventListener('change', e => { f.by = e.target.value; render(); });
   $('#new-task').addEventListener('click', () => taskModal({}));
   $$('[data-ts]', v).forEach(s => { s.addEventListener('click', e => e.stopPropagation()); s.addEventListener('change', async e => { try { await act.updateTask(s.dataset.ts, { status: e.target.value }); toast('Task updated'); } catch (err) { toast(err.message, true); } }); });
+  bindBoard(v, 't', async (id, to) => {
+    const cur = one(`SELECT * FROM tasks WHERE task_id=$t`, { $t: id });
+    if (!cur || cur.status === to) return;
+    S.flash = id;
+    await act.updateTask(id, { status: to });
+    toast(`${to === 'done' ? 'Done: ' : 'Moved to ' + (TS_LABEL[to] || to) + ': '}${cur.title.slice(0, 48)}`, false,
+      { label: 'Undo', run: async () => { S.flash = id; await act.updateTask(id, { status: cur.status }); } });
+  });
   $$('[data-t]', v).forEach(c => c.addEventListener('click', () => taskModal(one(`SELECT * FROM tasks WHERE task_id=$t`, { $t: c.dataset.t }))));
 }
 function taskModal(t = {}) {
@@ -591,6 +846,12 @@ function renderCopilotPage(v) { v.innerHTML = `<div class="card cp-page" style="
 function renderCopilotEverywhere() { if (S.route === 'copilot') renderCopilot($('#cp-page')); if (S.drawerOpen) renderCopilot($('#drawer')); }
 function askCopilot(q) { if (S.route !== 'copilot') toggleDrawer(true); S.ai.ask(q); }
 
+const STEP_LABEL = { get_overview: 'Read the headline numbers', get_campaign_performance: 'Compared the campaigns', get_pipeline: 'Scanned the pipeline',
+  get_diagnostics: 'Ran the diagnostic rules', get_weekly_trend: 'Pulled the weekly trend', get_owner_performance: 'Checked team performance',
+  run_sql: 'Ran a custom query', calculate: 'Did the arithmetic', propose_task: 'Drafted a task', propose_opportunity_update: 'Drafted a deal update',
+  propose_payment: 'Drafted a payment record', propose_campaign_update: 'Drafted a campaign change' };
+const liveSteps = m => `<ol class="steps">${m.evidence.map(e => `<li class="${e.error ? 'bad' : 'ok'}">${esc(STEP_LABEL[e.tool] || e.tool)}<span>${esc(e.label || '')}</span></li>`).join('')}
+  <li class="now">${m.evidence.length ? 'Working out the answer' : 'Reading your question'}</li></ol>`;
 function renderCopilot(el) {
   if (!el) return;
   const ai = S.ai;
@@ -617,13 +878,15 @@ function renderCopilot(el) {
     $$('[data-sug] .chip', el).forEach(c => c.addEventListener('click', () => ai.ask(c.textContent)));
   } else {
     $('[data-sug]', el).innerHTML = '';
-    msgs.innerHTML = ai.messages.map((m, mi) => m.role === 'user' ? `<div class="msg user">${esc(m.text)}</div>` : `<div class="msg assistant">
-      ${m.text ? md(m.text) : ''}${m.pending ? `<div class="thinking">${m.evidence.length ? `Analysing… (${m.evidence.length} data step${m.evidence.length > 1 ? 's' : ''})` : 'Thinking…'}</div>` : ''}
+    msgs.innerHTML = ai.messages.map((m, mi) => {
+      const fresh = m.role !== 'user' && !m.pending && !S.aiSeen.has(m); if (fresh) S.aiSeen.add(m);
+      return m.role === 'user' ? `<div class="msg user">${esc(m.text)}</div>` : `<div class="msg assistant ${fresh && !reduceMotion() ? 'reveal' : ''}">
+      ${m.text ? md(m.text) : ''}${m.pending ? liveSteps(m) : ''}
       ${m.error ? `<div class="err">⚠ ${esc(m.error)}</div>` : ''}
       ${m.drafts.map(d => draftCard(d)).join('')}
-      ${m.evidence.length ? `<details class="ev"><summary>Evidence: ${m.evidence.length} data step${m.evidence.length > 1 ? 's' : ''}</summary>${m.evidence.map(e => `<div class="evi"><b>${esc(e.tool)}</b> ${e.error ? '<span style="color:var(--red)">' : ''}${esc(e.label)}${e.error ? '</span>' : ''}
+      ${m.evidence.length && !m.pending ? `<details class="ev"><summary>Evidence: ${m.evidence.length} data step${m.evidence.length > 1 ? 's' : ''}</summary>${m.evidence.map(e => `<div class="evi"><b>${esc(e.tool)}</b> ${e.error ? '<span style="color:var(--red)">' : ''}${esc(e.label)}${e.error ? '</span>' : ''}
         ${e.sql ? `<pre>${esc(e.sql)}</pre>` : ''}${e.output && !e.error ? `<details><summary class="small">result</summary><pre>${esc(JSON.stringify(e.output, null, 1).slice(0, 4000))}</pre></details>` : ''}</div>`).join('')}</details>` : ''}
-    </div>`).join('');
+    </div>`; }).join('');
     bindDrafts(el);
     msgs.scrollTop = msgs.scrollHeight;
   }
