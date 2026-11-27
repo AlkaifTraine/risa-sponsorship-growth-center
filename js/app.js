@@ -18,6 +18,11 @@ const fmtDate = d => d ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateStr
 const fmtDT = d => d ? `${fmtDate(d)} ${d.slice(11, 16)}` : '–';
 const n = x => (x ?? 0).toLocaleString('en-IN');
 const stageLabel = s => ({ prospecting: 'Prospecting', contacted: 'Contacted', proposal_sent: 'Proposal sent', negotiating: 'Negotiating', partner_confirmed: 'Confirmed', lost: 'Lost', withdrawn: 'Withdrawn' }[s] || s);
+const AV = ['#1F6B54', '#3E7CB1', '#9A5BB5', '#C2702E', '#2E8C8C', '#B5475E', '#5A6B2E'];
+const avatar = name => { const s = String(name || '?'); const ini = s.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `<span class="avatar" style="background:${AV[h % AV.length]}" aria-hidden="true">${esc(ini)}</span>`; };
+const TS_LABEL = { todo: 'To do', in_progress: 'In progress', blocked: 'Blocked', done: 'Done' };
+const vLabel = v => ({ SCALE: 'Scale', FIX: 'Fix', STOP: 'Stop', KEEP: 'Keep', 'TOO EARLY': 'Too early' }[v] || v);
+const FL = k => { const m = { owner_name: 'Owner', due_date: 'Due date', opportunity_id: 'Deal', campaign_id: 'Campaign', amount_inr: 'Amount (₹)', paid_on: 'Paid on', team_hours_per_week: 'Team hours per week', budget_inr: 'Budget (₹)', spent_inr: 'Spent (₹)', proposed_value_inr: 'Proposed value (₹)', confirmed_value_inr: 'Confirmed value (₹)', related_type: 'Related to', related_id: 'Related ID' }; return m[k] || (k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ')); };
 const badge = (cls, text) => `<span class="badge b-${esc(cls)}">${esc(text ?? cls)}</span>`;
 
 function toast(msg, err = false) {
@@ -47,19 +52,25 @@ const destroyCharts = () => { Object.values(S.charts).forEach(c => c.destroy());
 // ---------------------------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------------------------
-const C = { cobalt: '#0A55FF', cobaltInk: '#0039B8', wash: '#C9D8FF', ink: '#000000', grey: '#B9BDC4', cash: '#F0DE6E', hair: '#E3E5E9' };
+const C = { cobalt: '#1F6B54', cobaltInk: '#10372B', wash: '#BFE3D3', ink: '#16201C', grey: '#CBD2CE', cash: '#35D49A', hair: '#E9EEEB', amber: '#F4B740', coral: '#E5534B' };
 function chartDefaults() {
   if (!window.Chart) return;
-  Chart.defaults.font.family = "'Geist', ui-sans-serif, system-ui, sans-serif";
-  Chart.defaults.font.size = 11.5;
-  Chart.defaults.color = '#6B6F76';
+  Chart.defaults.font.family = "'Figtree', ui-sans-serif, system-ui, sans-serif";
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = '#6A746F';
   Chart.defaults.borderColor = C.hair;
-  Chart.defaults.plugins.legend.labels.boxWidth = 10;
-  Chart.defaults.plugins.legend.labels.boxHeight = 10;
-  Chart.defaults.plugins.tooltip.backgroundColor = '#000';
-  Chart.defaults.plugins.tooltip.cornerRadius = 0;
-  Chart.defaults.plugins.tooltip.titleFont = { family: "'Geist'", weight: '500' };
-  Chart.defaults.elements.bar.borderRadius = 0;
+  Chart.defaults.plugins.legend.labels.usePointStyle = true;
+  Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
+  Chart.defaults.plugins.legend.labels.boxWidth = 7;
+  Chart.defaults.plugins.legend.labels.boxHeight = 7;
+  Chart.defaults.plugins.legend.labels.padding = 16;
+  Chart.defaults.plugins.tooltip.backgroundColor = '#10372B';
+  Chart.defaults.plugins.tooltip.cornerRadius = 10;
+  Chart.defaults.plugins.tooltip.padding = 10;
+  Chart.defaults.plugins.tooltip.titleFont = { family: "'Figtree'", weight: '600' };
+  Chart.defaults.elements.bar.borderRadius = 6;
+  Chart.defaults.elements.bar.borderSkipped = false;
+  Chart.defaults.elements.line.borderCapStyle = 'round';
 }
 
 async function boot() {
@@ -69,13 +80,14 @@ async function boot() {
   $('#asof-date').max = todayIST();
   $('#asof-preset').addEventListener('change', e => {
     const v = e.target.value;
+    $('.asof').classList.toggle('custom', v === 'custom');
     if (v === 'custom') { $('#asof-date').showPicker?.(); return; }
     S.asOfDate = v || null; $('#asof-date').value = v || ''; render();
   });
   $('#asof-date').addEventListener('change', e => {
     S.asOfDate = e.target.value || null;
     const opt = [...$('#asof-preset').options].find(o => o.value === S.asOfDate);
-    $('#asof-preset').value = opt ? opt.value : (S.asOfDate ? 'custom' : ''); render();
+    $('#asof-preset').value = opt ? opt.value : (S.asOfDate ? 'custom' : ''); $('.asof').classList.toggle('custom', !opt && !!S.asOfDate); render();
   });
   $('#toggle-copilot').addEventListener('click', () => toggleDrawer());
   window.addEventListener('hashchange', route);
@@ -92,10 +104,11 @@ function toggleDrawer(force) {
 async function updateFoot() {
   const edits = scalar(`SELECT COUNT(*) FROM activity_log`);
   const st = await aiStatus();
-  $('#side-foot').innerHTML = `<span><span class="dot on"></span>RISA sponsor dataset, CampusFest 2025</span>
-    <span>${edits} change${edits === 1 ? '' : 's'} saved in this browser</span>
-    <span><span class="dot ${st.configured ? 'on' : 'off'}"></span>AI analyst ${st.configured ? 'connected' : st.ok ? 'needs an API key on the server' : 'unreachable'}</span>
-    <span style="margin-left:auto">Built by Alkaif Khan for the RISA Labs APM-Growth assignment</span>`;
+  const open = scalar(`SELECT COUNT(*) FROM tasks WHERE status != 'done'`);
+  const tc = document.getElementById('task-count'); if (tc) tc.textContent = open || '';
+  $('#side-foot').innerHTML = `<span><span class="dot ${st.configured ? 'on' : 'off'}"></span>Analyst ${st.configured ? 'online' : st.ok ? 'needs an API key' : 'offline'}</span>
+    <span><span class="dot on"></span>CampusFest 2025 dataset</span>
+    <span>${edits ? `${edits} change${edits === 1 ? '' : 's'} saved in this browser` : 'No local changes yet'}</span>`;
 }
 
 const ROUTES = {
@@ -112,6 +125,7 @@ function route() {
   S.route = ROUTES[r] ? r : 'overview';
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === S.route));
   if (S.route === 'copilot') toggleDrawer(false);
+  $('#toggle-copilot').hidden = S.route === 'copilot';
   render();
 }
 function render() {
@@ -142,22 +156,52 @@ function renderOverview(v) {
   const findings = diagnostics(A());
   const kpi = (l, val, s, frac, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${val}</div><div class="s">${s}</div>${frac != null ? `<div class="bar"><i style="width:${Math.min(100, Math.max(0, frac * 100))}%"></i></div>` : ''}</div>`;
   const expWins = M.pipeline(A()).filter(x => x.is_open).reduce((s, x) => s + x.win_probability, 0);
-  const heroLine = t
-    ? `<span class="num">${p.confirmed_partnerships}</span> of ${t.confirmed_partnerships_goal} partnerships confirmed. <span class="cash"><span class="num">${inr(o.cash.cash_recorded_inr)}</span> of ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)} collected.</span>`
-    : `<span class="num">${p.confirmed_partnerships}</span> partnerships confirmed. <span class="cash"><span class="num">${inr(o.cash.cash_recorded_inr)}</span> collected.</span>`;
+  const wk = M.weeklySeries(A());
+  const delta = (key) => {
+    if (wk.length < 2) return '';
+    const d = wk[wk.length - 1][key] - wk[wk.length - 2][key];
+    if (!d) return '';
+    return `<span class="delta ${d > 0 ? 'up' : 'down'}" title="Change over the last week">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} this week</span>`;
+  };
+  const collectible = o.cash.max_collectible_from_confirmed_cash_deals_inr || 0;
+  const cashFrac = collectible ? Math.min(1, o.cash.cash_recorded_inr / collectible) : 0;
+  const goal = t ? t.confirmed_partnerships_goal : Math.max(p.confirmed_partnerships, 1);
+  const conf = p.confirmed_partnerships, exp = Math.round(expWins);
+  const nSlots = Math.max(goal, conf);
+  const slots = Array.from({ length: nSlots }, (_, i) => `<span class="slot ${i < conf ? (i >= goal ? 'over' : 'on') : i < conf + exp ? 'exp' : ''}" title="${i < conf ? 'Confirmed' : i < conf + exp ? 'Expected from open pipeline' : 'Still to win'}"></span>`).join('');
+  const R = 80, CIRC = 2 * Math.PI * R;
+  const gap = t ? Math.max(0, t.confirmed_gap) : 0;
+  const headline = t
+    ? (gap > 0 ? `<span class="num">${gap}</span> more sponsors to reach the goal of ${goal}.` : `Goal of ${goal} sponsors reached. Now collect the cash.`)
+    : `<span class="num">${conf}</span> sponsors confirmed so far.`;
   const topFinding = findings[0];
   v.innerHTML = `
-    <div class="hero"><h2>${heroLine}</h2>
-      <div class="side"><p>${S.asOfDate ? `As of the end of <b>${fmtDate(S.asOfDate)}</b>.` : '<b>Latest</b> data, including edits made here.'}</p>
-        ${topFinding ? `<p>Most urgent: <b>${esc(topFinding.title)}</b>.</p>` : ''}
-        <p>${t ? `Target version: ${esc(t.version)}, effective ${fmtDate(t.effective_at)}.` : 'No target was active yet on this date.'}</p></div></div>
+    <section class="hero" aria-label="Target status">
+      <div>
+        <p class="eyebrow">${S.asOfDate ? `As of the end of ${fmtDate(S.asOfDate)}` : 'Live, including your edits'}${t ? `, measured against the ${esc(t.version.replace(/ plan$/i, ''))} plan` : ''}</p>
+        <h2>${headline}</h2>
+        <div class="slots" style="grid-template-columns:repeat(${Math.min(nSlots, 32)},1fr)" aria-label="${conf} of ${goal} sponsor slots confirmed">${slots}</div>
+        <div class="slot-legend"><span><i style="background:#d8f6e9"></i>${conf} confirmed</span><span><i style="background:rgba(53,212,154,.5)"></i>${exp} expected from open deals</span><span><i style="background:rgba(255,255,255,.12)"></i>${Math.max(0, goal - conf - exp)} still unaccounted for</span></div>
+        <div class="hero-stats">
+          <span><b>${inr(p.confirmed_value_inr)}</b>signed value</span>
+          <span><b>${inr(p.weighted_open_value_inr)}</b>weighted open pipeline</span>
+          <span><b>${p.stale_open_opportunities}</b>deals stuck over 14 days</span>
+          <span><b>${inr(p.avg_confirmed_deal_inr)}</b>average deal</span>
+        </div>
+      </div>
+      <div class="ring-wrap">
+        <div class="ring-box"><svg class="ring" viewBox="0 0 190 190" aria-hidden="true"><circle class="bg" cx="95" cy="95" r="${R}"/><circle class="fg" cx="95" cy="95" r="${R}" stroke-dasharray="${CIRC}" stroke-dashoffset="${CIRC * (1 - cashFrac)}" transform="rotate(-90 95 95)"/></svg>
+        <div class="ring-center"><b>${inr(o.cash.cash_recorded_inr)}</b><span>cash in the bank</span></div></div>
+        <p class="ring-cap">${pct(cashFrac)} of the ${inr(collectible)} owed by confirmed cash sponsors</p>
+      </div>
+    </section>
     <div class="kpis">
-      ${kpi('Confirmed partnerships', `${p.confirmed_partnerships}${t ? `<span class="muted"> / ${t.confirmed_partnerships_goal}</span>` : ''}`, t ? `${pct(t.confirmed_attainment)} of goal, ${t.confirmed_gap > 0 ? t.confirmed_gap + ' to go' : 'goal met'}` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Confirmed value', inr(p.confirmed_value_inr), `${inr(p.confirmed_cash_type_value_inr)} cash, ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
-      ${kpi('Cash collected', inr(o.cash.cash_recorded_inr), `of ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)} collectible, ${o.cash.deals_with_payment} deal${o.cash.deals_with_payment === 1 ? '' : 's'} paid`, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0, 'cashk')}
-      ${kpi('Qualified brands', `${f.qualified_brands}${t ? `<span class="muted"> / ${t.qualified_brands_goal}</span>` : ''}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Open pipeline', inr(p.open_value_inr), `${p.open_opportunities} deals, <b>${p.stale_open_opportunities} stale</b>. Weighted ${inr(p.weighted_open_value_inr)}`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
-      ${kpi('Win rate (resolved)', pct(p.win_rate_resolved), `${p.confirmed_partnerships} won, ${p.lost} lost, ${p.withdrawn} withdrawn. Average deal ${inr(p.avg_confirmed_deal_inr)}`, p.win_rate_resolved)}
+      ${kpi('Confirmed sponsors', `${conf}${t ? `<span class="muted"> / ${goal}</span>` : ''}${delta('confirmed')}`, t ? `${pct(t.confirmed_attainment)} of goal` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Signed value', inr(p.confirmed_value_inr), `<b>${inr(p.confirmed_cash_type_value_inr)}</b> cash, ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
+      ${kpi('Cash collected', inr(o.cash.cash_recorded_inr), `${o.cash.deals_with_payment} of ${conf} sponsors have paid`, cashFrac, 'cashk')}
+      ${kpi('Qualified brands', `${f.qualified_brands}${t ? `<span class="muted"> / ${t.qualified_brands_goal}</span>` : ''}${delta('qualified')}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Open pipeline', inr(p.open_value_inr), `${p.open_opportunities} deals, <b>${p.stale_open_opportunities} stale</b>`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
+      ${kpi('Win rate', pct(p.win_rate_resolved), `${conf} won, ${p.lost} lost, ${p.withdrawn} withdrawn`, p.win_rate_resolved)}
     </div>
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><h2>From prospect to cash</h2><p class="hint">Brands first, then deals. Each percentage is conversion from the step above.</p></div></div>
@@ -198,11 +242,11 @@ function renderOverview(v) {
     `<div class="fstep"><div class="name">Cash collected</div><div class="track"><div class="fill cash" style="width:${Math.max(3, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr * 100 * (f.confirmed_partnerships / max) : 3)}%">${inr(o.cash.cash_recorded_inr)}</div></div><div class="conv" title="Share of collectible cash">${pct(o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0)} ₹</div></div>`;
 
   // trend
-  const w = M.weeklySeries(A());
+  const w = wk;
   S.charts.trend = new Chart($('#trend'), {
     type: 'line',
     data: { labels: w.map(x => fmtDate(x.date).slice(0, 6)), datasets: [
-      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: C.cobalt, backgroundColor: 'rgba(10,85,255,.07)', fill: true, tension: 0, borderWidth: 2, pointRadius: 0 },
+      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: C.cobalt, backgroundColor: 'rgba(53,212,154,.12)', fill: true, tension: 0.3, borderWidth: 2.5, pointRadius: 0 },
       { label: 'Confirmed goal', data: w.map(x => x.confirmed_goal), borderColor: C.cobalt, borderDash: [4, 4], stepped: true, borderWidth: 1.5, pointRadius: 0 },
       { label: 'Qualified brands', data: w.map(x => x.qualified), borderColor: C.ink, tension: 0, borderWidth: 1.5, pointRadius: 0 },
       { label: 'Qualified goal', data: w.map(x => x.qualified_goal), borderColor: C.ink, borderDash: [4, 4], stepped: true, borderWidth: 1, pointRadius: 0 },
@@ -222,7 +266,7 @@ function renderOverview(v) {
   });
   const owners = M.ownerPerformance(A());
   $('#owners').innerHTML = `<table class="t"><tr><th>Owner</th><th class="n">Opps</th><th class="n">Won</th><th class="n">Open</th><th class="n">Value won</th><th class="n">Brands</th><th class="n">Open tasks</th></tr>
-    ${owners.map(x => `<tr><td>${esc(x.owner_name)}</td><td class="n">${x.opportunities}</td><td class="n">${x.confirmed ?? 0}</td><td class="n">${x.open_opps ?? 0}</td><td class="n">${inr(x.confirmed_value_inr)}</td><td class="n">${x.brands_owned}</td><td class="n">${x.open_tasks}</td></tr>`).join('')}</table>`;
+    ${owners.map(x => `<tr><td><span class="who">${avatar(x.owner_name)}${esc(x.owner_name)}</span></td><td class="n">${x.opportunities}</td><td class="n">${x.confirmed ?? 0}</td><td class="n">${x.open_opps ?? 0}</td><td class="n">${inr(x.confirmed_value_inr)}</td><td class="n">${x.brands_owned}</td><td class="n">${x.open_tasks}</td></tr>`).join('')}</table>`;
   $$('[data-task]', v).forEach(b => b.addEventListener('click', () => {
     const x = findings[+b.dataset.task];
     taskModal({ title: x.action.split('.')[0].slice(0, 90), description: `${x.title}\n\nEvidence: ${x.evidence}\nAction: ${x.action}`, priority: x.severity === 'high' ? 'high' : 'medium',
@@ -246,7 +290,7 @@ function renderCampaigns(v) {
       <th class="n">Spend</th><th class="n">₹ per win</th><th class="n">Hrs/wk</th><th>Owner</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="click" data-c="${r.campaign_id}">
         <td><b>${esc(r.campaign)}</b><div class="muted small">${r.campaign_id}, ${esc(r.channel)}, ${r.group}${r.status !== 'active' ? ` ${badge('high', r.status)}` : ''}</div></td>
-        <td title="${esc(r.verdict_reason)}">${badge(r.verdict, r.verdict)}</td><td class="n">${r.attempts}</td><td class="n">${r.brands_reached}</td><td class="n">${pct(r.conversation_rate)}</td>
+        <td title="${esc(r.verdict_reason)}">${badge(r.verdict, vLabel(r.verdict))}</td><td class="n">${r.attempts}</td><td class="n">${r.brands_reached}</td><td class="n">${pct(r.conversation_rate)}</td>
         <td class="n">${pct(r.meeting_rate)}</td><td class="n">${r.qualified_brands}</td><td class="n">${r.opportunities}</td><td class="n"><b>${r.confirmed}</b></td><td class="n">${r.lost + r.withdrawn}</td>
         <td class="n">${r.open_opps}</td><td class="n">${pct(r.win_rate_resolved)}</td><td class="n">${inr(r.confirmed_value_inr)}</td><td class="n">${inr(r.open_value_inr)}</td>
         <td class="n">${r.avg_days_to_confirm ?? '–'}</td><td class="n">${inr(r.spent_inr)}</td><td class="n">${r.cost_per_confirmed_inr != null ? inr(r.cost_per_confirmed_inr) : '–'}</td>
@@ -285,7 +329,7 @@ function renderSimulator(el, rows) {
     });
     const before = rows.reduce((s, r) => s + (r.team_hours_per_week || 0), 0), after = rows.reduce((s, r) => s + (+$(`[data-h="${r.campaign_id}"]`, el).value || 0), 0);
     $('#sim-body', el).innerHTML = lines.join('');
-    $('#sim-out', el).innerHTML = `Total hours/week: ${before} → <b>${after}</b>${after !== before ? ` <span class="badge b-medium">capacity ${after > before ? '+' : ''}${after - before}</span>` : ''} · Scenario extra wins over ${weeks} weeks: <b>${extra >= 0 ? '+' : ''}${extra.toFixed(1)}</b> (≈ ${inr(extra * (M.overview(A()).pipeline.avg_confirmed_deal_inr || 0))} at the average deal size)`;
+    $('#sim-out', el).innerHTML = `Total hours/week: ${before} → <b>${after}</b>${after !== before ? ` <span class="badge b-medium">capacity ${after > before ? '+' : ''}${after - before}</span>` : ''}, Scenario extra wins over ${weeks} weeks: <b>${extra >= 0 ? '+' : ''}${extra.toFixed(1)}</b> (≈ ${inr(extra * (M.overview(A()).pipeline.avg_confirmed_deal_inr || 0))} at the average deal size)`;
     $$('[data-h]', el).forEach(i => i.addEventListener('change', draw));
   };
   el.innerHTML = `<div class="row wrap" style="margin-bottom:8px"><label class="small">Weeks remaining <input id="sim-weeks" type="number" value="4" min="1" max="12" style="width:60px"></label>
@@ -309,7 +353,7 @@ function campaignModal(id) {
   const r = M.campaignPerformance(A()).find(x => x.campaign_id === id);
   const c = one(`SELECT * FROM campaigns c LEFT JOIN campaign_plans p USING(sponsor_campaign_id) WHERE sponsor_campaign_id=$c`, { $c: id });
   const opps = M.pipeline(A(), { campaign_id: id });
-  const m = modal(`${esc(r.campaign)} <span class="muted small">${id}</span> ${badge(r.verdict, r.verdict)}`, `
+  const m = modal(`${esc(r.campaign)} <span class="muted small">${id}</span> ${badge(r.verdict, vLabel(r.verdict))}`, `
     <div class="kv"><div>Objective</div><div>${esc(c.objective)}</div><div>Audience</div><div>${esc(c.audience)}</div><div>Channel</div><div>${esc(c.channel)} (${r.group})</div>
       <div>Verdict</div><div>${esc(r.verdict_reason)}</div><div>Plan window</div><div>${fmtDate(c.planned_start_at)} → ${fmtDate(c.planned_end_at)}</div>
       <div>Budget basis</div><div>${esc(c.cost_basis || '–')} ${badge('sim', c.source || 'simulated')}</div></div>
@@ -317,8 +361,8 @@ function campaignModal(id) {
       <div>Attempts → brands</div><div>${r.attempts} attempts on ${r.contacts_reached} contacts at ${r.brands_reached} brands</div>
       <div>Replies</div><div>${r.replies} (${r.positive_replies} positive, ${r.negative_replies} negative), ${r.opt_outs} opt-outs</div>
       <div>Conversation / meeting</div><div>${r.conversation_brands} brands (${pct(r.conversation_rate)}) / ${r.meeting_brands} brands (${pct(r.meeting_rate)})</div>
-      <div>Qualified / opps</div><div>${r.qualified_brands} qualified · ${r.opportunities} opportunities · ${r.reached_proposal} reached proposal</div>
-      <div>Outcome</div><div>${r.confirmed} confirmed (${inr(r.confirmed_value_inr)}) · ${r.lost} lost · ${r.withdrawn} withdrawn · ${r.open_opps} open (${inr(r.open_value_inr)})</div></div></div>
+      <div>Qualified / opps</div><div>${r.qualified_brands} qualified, ${r.opportunities} opportunities, ${r.reached_proposal} reached proposal</div>
+      <div>Outcome</div><div>${r.confirmed} confirmed (${inr(r.confirmed_value_inr)}), ${r.lost} lost, ${r.withdrawn} withdrawn, ${r.open_opps} open (${inr(r.open_value_inr)})</div></div></div>
     <form class="form" id="camp-form"><div class="section-title wide">Edit campaign (changes recompute all analytics)</div>
       <label>Status<select name="status">${['active', 'paused', 'stopped'].map(s => `<option ${s === (c.status || 'active') ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
       <label>Owner<select name="owner_name">${ownerOptions(c.owner_name)}</select></label>
@@ -358,9 +402,9 @@ function renderPipeline(v) {
       const val = list.reduce((a, x) => a + (s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr), 0);
       return `<div class="col"><h3>${stageLabel(s)} <small>${list.length}, ${inr(val)}</small></h3>
         ${list.map(x => `<div class="kcard ${x.is_stale ? 'stale' : ''}" data-opp="${x.opportunity_id}"><div class="kt">${esc(x.brand_name)}</div>
-          <div class="km"><b>${inr(s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr)}</b>${x.support_type === 'in_kind' ? badge('sim', 'in-kind') : ''}<span>${esc(x.sponsor_campaign_id)}</span><span>${esc(x.owner_name || '')}</span></div>
+          <div class="km"><b>${inr(s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr)}</b>${x.support_type === 'in_kind' ? badge('sim', 'in-kind') : ''}<span>${esc(x.sponsor_campaign_id)}</span></div><div class="km"><span class="who">${avatar(x.owner_name)}${esc(x.owner_name || 'Unassigned')}</span></div>
           <div class="km">${x.is_open ? `${x.days_in_stage} days in stage, ${pct(x.win_probability)} to win` : `since ${fmtDate(x.stage_since)}`}${x.is_stale ? ' ' + badge('medium', 'stale') : ''}
-          ${s === 'partner_confirmed' && x.support_type !== 'in_kind' ? (x.cash_received_inr ? badge('good', 'paid ' + inr(x.cash_received_inr)) : badge('high', 'no cash logged')) : ''}</div></div>`).join('') || '<div class="empty small">—</div>'}
+          ${s === 'partner_confirmed' && x.support_type !== 'in_kind' ? (x.cash_received_inr ? badge('good', 'paid ' + inr(x.cash_received_inr)) : badge('high', 'no cash logged')) : ''}</div></div>`).join('') || '<div class="empty small">Nothing here yet</div>'}
       </div>`; }).join('')}</div>
     <div class="card"><h2>Collections ledger</h2><p class="hint">Invoices and payments logged against confirmed cash deals. Collectible ceiling: ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)}. TDS (2% u/s 194C) is recorded separately, because it is deducted at source, not received in the bank.</p>
       <div id="ledger"></div></div>`;
@@ -386,10 +430,10 @@ function oppModal(id) {
     <div class="kv"><div>Brand</div><div>${esc(o.brand_name)} <span class="muted">${o.brand_id}</span></div><div>Originating campaign</div><div>${esc(o.originating_campaign_name)} (${o.sponsor_campaign_id}, ${o.group})</div>
       <div>Primary contact</div><div>${esc(base.primary_contact_name || '–')}</div><div>Support type</div><div>${esc(o.support_type)}</div>
       <div>Stage at snapshot</div><div>${badge(o.stage, stageLabel(o.stage))} since ${fmtDT(o.stage_since)} (${o.days_in_stage} days)${o.is_stale ? ' ' + badge('medium', 'stale') : ''}</div>
-      <div>Value</div><div>${inr(o.proposed_value_inr)} proposed · ${inr(o.confirmed_value_inr)} confirmed · P(win) ${pct(o.win_probability)}</div>
-      <div>Cash</div><div>${inr(o.invoiced_inr)} invoiced · ${inr(o.cash_received_inr)} received</div></div>
+      <div>Value</div><div>${inr(o.proposed_value_inr)} proposed, ${inr(o.confirmed_value_inr)} confirmed, P(win) ${pct(o.win_probability)}</div>
+      <div>Cash</div><div>${inr(o.invoiced_inr)} invoiced, ${inr(o.cash_received_inr)} received</div></div>
     <div><div class="section-title">Stage history (all versions)</div><div class="timeline">${hist.map(h => `<div class="ti"><div class="d">${fmtDT(h.effective_at)}</div>
-      <div>${badge(h.stage, stageLabel(h.stage))} ${inr(h.proposed_value_inr)} · ${esc(h.owner_name || '')} ${h.source === 'app' ? badge('app', 'app edit') : ''}${h.effective_at > A() ? ' <span class="muted small">(after snapshot)</span>' : ''}${h.note ? `<div class="muted small">${esc(h.note)}</div>` : ''}</div></div>`).join('')}</div></div>
+      <div>${badge(h.stage, stageLabel(h.stage))} ${inr(h.proposed_value_inr)}, ${esc(h.owner_name || '')} ${h.source === 'app' ? badge('app', 'app edit') : ''}${h.effective_at > A() ? ' <span class="muted small">(after snapshot)</span>' : ''}${h.note ? `<div class="muted small">${esc(h.note)}</div>` : ''}</div></div>`).join('')}</div></div>
     <form class="form" id="opp-form"><div class="section-title wide">Update stage / value (adds a new version; history is never overwritten)</div>
       <label>Stage<select name="new_stage">${M.STAGE_ORDER.map(s => `<option value="${s}" ${s === o.stage ? 'selected' : ''}>${stageLabel(s)}</option>`).join('')}</select></label>
       <label>Proposed value (₹)<input name="proposed_value_inr" type="number" min="0" value="${o.proposed_value_inr}"></label>
@@ -458,11 +502,11 @@ function brandModal(id) {
   const inter = all(`SELECT * FROM interactions WHERE brand_id=$b ORDER BY occurred_at DESC`, { $b: id });
   const qh = all(`SELECT * FROM qualification_history WHERE brand_id=$b ORDER BY effective_at DESC`, { $b: id });
   const opps = M.pipeline(M.LATEST).filter(o => o.brand_id === id);
-  const m = modal(`${esc(b.brand_name)} <span class="muted small">${id} · ${esc(b.industry)} · owner ${esc(b.owner_name || '–')}</span>`, `
-    <div class="grid g2"><div><div class="section-title">Contacts</div>${contacts.map(c => `<div class="small">${esc(c.contact_name)} · <span class="muted">${esc(c.job_title)}</span></div>`).join('') || '<span class="muted small">None</span>'}</div>
-      <div><div class="section-title">Opportunities</div>${opps.map(o => `<div class="small click" data-opp="${o.opportunity_id}" style="cursor:pointer">${badge(o.stage, stageLabel(o.stage))} ${esc(o.opportunity_name)} · ${inr(o.proposed_value_inr)}</div>`).join('') || '<span class="muted small">None</span>'}</div></div>
+  const m = modal(`${esc(b.brand_name)} <span class="muted small">${id}, ${esc(b.industry)}, owner ${esc(b.owner_name || '–')}</span>`, `
+    <div class="grid g2"><div><div class="section-title">Contacts</div>${contacts.map(c => `<div class="small">${esc(c.contact_name)}, <span class="muted">${esc(c.job_title)}</span></div>`).join('') || '<span class="muted small">None</span>'}</div>
+      <div><div class="section-title">Opportunities</div>${opps.map(o => `<div class="small click" data-opp="${o.opportunity_id}" style="cursor:pointer">${badge(o.stage, stageLabel(o.stage))} ${esc(o.opportunity_name)}, ${inr(o.proposed_value_inr)}</div>`).join('') || '<span class="muted small">None</span>'}</div></div>
     <div class="grid g2"><div><div class="section-title">Qualification history</div><div class="timeline">${qh.map(q => `<div class="ti"><div class="d">${fmtDT(q.effective_at)}</div><div>${badge(q.qualification_status)} <span class="small">${esc(q.reason)}</span> ${q.source === 'app' ? badge('app', 'app') : ''}</div></div>`).join('')}</div></div>
-      <div><div class="section-title">Outreach timeline (${inter.length})</div><div class="timeline scroll" style="max-height:260px">${inter.map(i => `<div class="ti"><div class="d">${fmtDT(i.occurred_at)}</div><div><b>${esc(i.event_type)}</b> · ${esc(i.outcome)} · ${esc(i.campaign_name)}<div class="muted small">${esc(i.contact_name || '')}: ${esc(i.summary)}</div></div></div>`).join('')}</div></div></div>
+      <div><div class="section-title">Outreach timeline (${inter.length})</div><div class="timeline scroll" style="max-height:260px">${inter.map(i => `<div class="ti"><div class="d">${fmtDT(i.occurred_at)}</div><div><b>${esc(i.event_type)}</b>, ${esc(i.outcome)}, ${esc(i.campaign_name)}<div class="muted small">${esc(i.contact_name || '')}: ${esc(i.summary)}</div></div></div>`).join('')}</div></div></div>
     <form class="form" id="q-form"><div class="section-title wide">Update qualification (new version)</div>
       <label>Status<select name="status">${act.QUAL.map(s => `<option ${s === qh[0]?.qualification_status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
       <label>Effective date<input type="date" name="effective_date"></label><label class="wide">Reason<input name="reason" placeholder="What did we learn?"></label><button class="btn primary" type="submit">Save</button></form>
@@ -500,11 +544,11 @@ function renderTasks(v) {
     <select id="tf-b"><option value="">Created by anyone</option><option value="copilot" ${f.by === 'copilot' ? 'selected' : ''}>Drafted by the analyst</option><option value="user" ${f.by === 'user' ? 'selected' : ''}>Created by team</option></select></div>
     <span class="muted small">${counts.open} open, <b>${counts.overdue} overdue</b>, ${counts.ai} drafted by the analyst. Due dates are real (today is ${fmtDate(today)}).</span>
     <div style="flex:1"></div><button class="btn primary" id="new-task">+ New task</button></div>
-    <div class="kanban">${act.TASK_STATUS.map(s => { const list = tasks.filter(t => t.status === s); return `<div class="col"><h3>${s.replace('_', ' ')} <small>${list.length}</small></h3>
+    <div class="kanban">${act.TASK_STATUS.map(s => { const list = tasks.filter(t => t.status === s); return `<div class="col"><h3>${TS_LABEL[s] || s} <small>${list.length}</small></h3>
       ${list.map(t => `<div class="kcard ${t.status !== 'done' && t.due_date && t.due_date < today ? 'overdue' : ''}" data-t="${t.task_id}"><div class="kt">${esc(t.title)}</div>
-        <div class="km">${badge(t.priority)}<span>${esc(t.owner_name || 'unassigned')}</span><span>due ${fmtDate(t.due_date)}</span>${(t.created_by || '').startsWith('copilot') ? badge('ai', 'analyst') : ''}</div>
+        <div class="km">${badge(t.priority)}<span>due ${fmtDate(t.due_date)}</span></div><div class="km"><span class="who">${avatar(t.owner_name)}${esc(t.owner_name || 'Unassigned')}</span>${(t.created_by || '').startsWith('copilot') ? badge('ai', 'analyst') : ''}</div>
         ${t.related_name ? `<div class="km">↳ ${esc(t.related_type)}: ${esc(t.related_name)}</div>` : ''}
-        <div class="km" style="margin-top:6px"><select data-ts="${t.task_id}">${act.TASK_STATUS.map(x => `<option ${x === t.status ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>`).join('') || '<div class="empty small">—</div>'}</div>`; }).join('')}</div>`;
+        <div class="km" style="margin-top:6px"><select data-ts="${t.task_id}">${act.TASK_STATUS.map(x => `<option value="${x}" ${x === t.status ? 'selected' : ''}>${TS_LABEL[x] || x}</option>`).join('')}</select></div></div>`).join('') || '<div class="empty small">Nothing here yet</div>'}</div>`; }).join('')}</div>`;
   $('#tf-o').addEventListener('change', e => { f.owner = e.target.value; render(); });
   $('#tf-b').addEventListener('change', e => { f.by = e.target.value; render(); });
   $('#new-task').addEventListener('click', () => taskModal({}));
@@ -519,7 +563,7 @@ function taskModal(t = {}) {
     <label class="wide">Description<textarea name="description">${esc(t.description || '')}</textarea></label>
     <label>Owner<select name="owner_name">${ownerOptions(t.owner_name)}</select></label><label>Due date<input type="date" name="due_date" value="${due}"></label>
     <label>Priority<select name="priority">${act.PRIORITY.map(p => `<option ${p === (t.priority || 'medium') ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
-    <label>Status<select name="status">${act.TASK_STATUS.map(p => `<option ${p === (t.status || 'todo') ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+    <label>Status<select name="status">${act.TASK_STATUS.map(p => `<option value="${p}" ${p === (t.status || 'todo') ? 'selected' : ''}>${TS_LABEL[p] || p}</option>`).join('')}</select></label>
     <input type="hidden" name="related_type" value="${esc(t.related_type || '')}"><input type="hidden" name="related_id" value="${esc(t.related_id || '')}"><input type="hidden" name="related_name" value="${esc(t.related_name || '')}"><input type="hidden" name="rationale" value="${esc(t.rationale || '')}">
     ${t.related_name ? `<div class="wide small muted">Linked to ${esc(t.related_type)}: ${esc(t.related_name)}</div>` : ''}${t.rationale ? `<div class="wide small muted">Why: ${esc(t.rationale)}</div>` : ''}
     ${t.created_by ? `<div class="wide small muted">Created ${fmtDT(t.created_at)} by ${esc(t.created_by)}</div>` : ''}
@@ -598,10 +642,10 @@ function draftCard(d) {
   const fields = DRAFT_FIELDS[d.type] || [];
   const input = (k, t) => {
     const val = d.args[k] ?? '';
-    if (d.status !== 'pending' || t === 'ro') return `<label>${k}<input value="${esc(val)}" disabled></label>`;
-    if (t === 'owner') return `<label>${k}<select name="${k}"><option value=""></option>${act.teamList().map(o => `<option ${o.owner_name.toLowerCase() === String(val).toLowerCase() ? 'selected' : ''}>${esc(o.owner_name)}</option>`).join('')}</select></label>`;
-    if (Array.isArray(t)) return `<label>${k}<select name="${k}">${t.map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
-    return `<label ${k === 'title' || k === 'description' || k === 'note' ? 'class="wide"' : ''}>${k}<input name="${k}" type="${t === 'date' ? 'date' : t === 'number' ? 'number' : 'text'}" value="${esc(val)}"></label>`;
+    if (d.status !== 'pending' || t === 'ro') return `<label>${FL(k)}<input value="${esc(val)}" disabled></label>`;
+    if (t === 'owner') return `<label>${FL(k)}<select name="${k}"><option value=""></option>${act.teamList().map(o => `<option ${o.owner_name.toLowerCase() === String(val).toLowerCase() ? 'selected' : ''}>${esc(o.owner_name)}</option>`).join('')}</select></label>`;
+    if (Array.isArray(t)) return `<label>${FL(k)}<select name="${k}">${t.map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
+    return `<label ${k === 'title' || k === 'description' || k === 'note' ? 'class="wide"' : ''}>${FL(k)}<input name="${k}" type="${t === 'date' ? 'date' : t === 'number' ? 'number' : 'text'}" value="${esc(val)}"></label>`;
   };
   return `<div class="draft ${d.status}" data-draft="${d.id}"><b>${DRAFT_TITLES[d.type]} ${d.id}</b> ${d.status === 'confirmed' ? badge('good', '✓ saved') : d.status === 'discarded' ? badge('low', 'discarded') : d.status === 'invalid' ? badge('high', 'invalid') : badge('medium', 'needs your confirmation')}
     ${d.args.rationale ? `<div class="small muted" style="margin-top:4px">Why: ${esc(d.args.rationale)}</div>` : ''}
@@ -653,7 +697,7 @@ function renderData(v) {
     <div>Forecast</div><div>Weighted open value = Σ proposed value × P(win | stage, warm/cold channel), with P learned only from deals resolved by the as-of date. Laplace-smoothed (wins+1)/(resolved+2) so small samples never give 0% or 100%.</div>
     <div>Attribution</div><div>Opportunities, wins and value → originating campaign (source of record). Touch metrics → every campaign that touched the brand (observational, not causal).</div>
     <div>Cash</div><div>Payments logged in the collections ledger. Collectible ceiling = confirmed cash-type value (in-kind excluded). TDS is recorded separately.</div>
-    <div>Verdicts</div><div>SCALE: ≥3 wins and ≥50% win rate · STOP: ≥40 attempts, <10% meeting rate, 0 wins · FIX: ≥5 opps and 0 wins, or <25% win rate on ≥4 resolved · TOO EARLY: <15 attempts and <3 opps.</div></div></div>
+    <div>Verdicts</div><div><b>Scale</b> at 3 or more wins and a win rate of at least 50%. <b>Stop</b> at 40 or more attempts with a meeting rate under 10% and no wins. <b>Fix</b> at 5 or more opportunities with no wins, or a win rate under 25% on 4 or more resolved deals. <b>Too early</b> below 15 attempts and 3 opportunities.</div></div></div>
   <div class="grid g2">
     <div class="card"><h2>Targets (dated versions)</h2><table class="t"><tr><th>Effective</th><th>Version</th><th class="n">Qualified goal</th><th class="n">Confirmed goal</th><th>Source</th></tr>
       ${targets.map(t => `<tr><td>${fmtDT(t.effective_at)}</td><td>${esc(t.target_version)}</td><td class="n">${t.qualified_brands_goal}</td><td class="n">${t.confirmed_partnerships_goal}</td><td>${badge(t.source === 'app' ? 'app' : 'good', t.source)}</td></tr>`).join('')}</table>

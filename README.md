@@ -165,7 +165,7 @@ Confidence reflects sample size and how directly the dataset measures the lever.
 
 ## 7. The product: Sponsorship Growth Center
 
-**Design.** The interface borrows RISA Labs' own visual language so it feels like a tool RISA's team would use: white paper and black ink, one cobalt blue for anything that is "ours" or clickable, and RISA's pale-yellow layer reserved for a single meaning, **cash**. It uses hairline rules instead of shadowed cards, square corners, and Geist with Geist Mono for markers and IDs. Campaign verdicts use brand colours, not traffic lights: SCALE in cobalt, FIX in yellow, STOP in black. The command center opens with one live sentence: *"24 of 28 partnerships confirmed. ₹0 of ₹20.00 L collected."* The gap between those two numbers is the whole strategy.
+**Design.** The app is called **Dealroom** and is built to feel like a deal desk, not a report. A ledger-green sidebar holds navigation, and the canvas stays light. Mint is reserved for one meaning, **cash and positive movement**. Amber means *fix* and coral means *stop*, so a glance at any page tells you where the money is and where the trouble is. The command center opens on the one thing a sponsorship lead checks every morning: *"4 more sponsors to reach the goal of 28."* A row of sponsor slots shows each confirmed partnership, the deals the open pipeline is expected to win (hatched) and the slots nobody is working on yet. Beside it, a ring shows cash actually in the bank against what confirmed sponsors owe. In the seed data the ring is empty (₹0 of ₹20 L), and that gap is the whole strategy. Corner radii follow a hierarchy (hero, panel, card, pill) instead of one uniform box, and KPIs sit in a single grouped strip with week-over-week changes. Record details open as a side sheet, so the board stays in view. The layout responds to the space the view actually has, so it stays readable when the analyst panel is open and on a phone. Type is Bricolage Grotesque for headlines and figures and Figtree for the interface, both vendored with the ₹ glyph.
 
 A single-page web app. The data lives in **SQLite running in the browser** (sql.js/WebAssembly), seeded from the original RISA workbook and **persisted to IndexedDB after every change**. A ~60-line **serverless function** (`api/chat.js`) proxies the AI copilot to OpenAI, so the API key never reaches the browser.
 
@@ -288,7 +288,7 @@ python3 -I scripts/build_seed.py "data/source/Sponsor Dataset.xlsx" data/seed.sq
 | [sql.js](https://github.com/sql-js/sql.js) 1.12 (SQLite → WebAssembly), MIT | Free | Reused unmodified (vendored in `/vendor`) as the in-browser database |
 | [Chart.js](https://www.chartjs.org/) 4, MIT | Free | Reused unmodified for charts |
 | [marked](https://marked.js.org/) 12, MIT | Free | Markdown rendering of copilot answers (HTML input escaped first) |
-| [Geist / Geist Mono](https://vercel.com/font) variable fonts (SIL OFL) via @fontsource | Free | Typography, vendored in `/assets/fonts` |
+| [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque) and [Figtree](https://fonts.google.com/specimen/Figtree) variable fonts (SIL OFL) via @fontsource | Free | Typography, vendored in `/assets/fonts` with the latin-ext subset for ₹ |
 | OpenAI Responses API | Pay-as-you-go (spend limit set) | Copilot reasoning and tool calling via `api/chat.js` |
 | Vercel | Hobby (free) | Static hosting + serverless function |
 | Python 3, pandas, openpyxl, Playwright + Chrome | Free | Seed build, independent verification, model, slide rendering (HTML → PDF), UI tests |
