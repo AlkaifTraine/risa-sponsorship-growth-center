@@ -126,6 +126,7 @@ function route() {
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.r === S.route));
   if (S.route === 'copilot') toggleDrawer(false);
   $('#toggle-copilot').hidden = S.route === 'copilot';
+  const mainEl = document.querySelector('main'); if (mainEl) mainEl.scrollTop = 0;
   render();
 }
 function render() {
