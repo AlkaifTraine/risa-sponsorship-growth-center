@@ -319,3 +319,6 @@ details.ev pre { white-space: pre-wrap; word-break: break-word; margin: 8px 0 0;
   .fstep { grid-template-columns: 96px 1fr 44px; }
 }
 @media (max-width: 760px) { .head { padding-top: 16px; } .head-tools { width: 100%; } .asof { flex: 1; min-width: 0; } .asof select { min-width: 0; flex: 1; } .head .ask { padding: 0 12px; } .head h1 { font-size: 24px; } }
+main { overflow-x: hidden; }
+#owners, .card > .scroll { overflow-x: auto; }
+.finding .row { flex-wrap: wrap; }
