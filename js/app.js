@@ -18,7 +18,7 @@ const fmtDate = d => d ? new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateStr
 const fmtDT = d => d ? `${fmtDate(d)} ${d.slice(11, 16)}` : '–';
 const n = x => (x ?? 0).toLocaleString('en-IN');
 const stageLabel = s => ({ prospecting: 'Prospecting', contacted: 'Contacted', proposal_sent: 'Proposal sent', negotiating: 'Negotiating', partner_confirmed: 'Confirmed', lost: 'Lost', withdrawn: 'Withdrawn' }[s] || s);
-const AV = ['#1F6B54', '#3E7CB1', '#9A5BB5', '#C2702E', '#2E8C8C', '#B5475E', '#5A6B2E'];
+const AV = ['#4C5BD4', '#2F7FA8', '#8A5AC2', '#C06A2B', '#2E8A7A', '#B84A6B', '#5C6478'];
 const avatar = name => { const s = String(name || '?'); const ini = s.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return `<span class="avatar" style="background:${AV[h % AV.length]}" aria-hidden="true">${esc(ini)}</span>`; };
 const TS_LABEL = { todo: 'To do', in_progress: 'In progress', blocked: 'Blocked', done: 'Done' };
 const vLabel = v => ({ SCALE: 'Scale', FIX: 'Fix', STOP: 'Stop', KEEP: 'Keep', 'TOO EARLY': 'Too early' }[v] || v);
@@ -52,23 +52,23 @@ const destroyCharts = () => { Object.values(S.charts).forEach(c => c.destroy());
 // ---------------------------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------------------------
-const C = { cobalt: '#1F6B54', cobaltInk: '#10372B', wash: '#BFE3D3', ink: '#16201C', grey: '#CBD2CE', cash: '#35D49A', hair: '#E9EEEB', amber: '#F4B740', coral: '#E5534B' };
+const C = { cobalt: '#4C5BD4', cobaltInk: '#3440B5', wash: '#C9CEFA', ink: '#15171C', grey: '#D9DCE6', cash: '#12875A', hair: '#EFF0F2', amber: '#F0A23B', coral: '#D64545' };
 function chartDefaults() {
   if (!window.Chart) return;
-  Chart.defaults.font.family = "'Figtree', ui-sans-serif, system-ui, sans-serif";
+  Chart.defaults.font.family = "'Inter', ui-sans-serif, system-ui, sans-serif";
   Chart.defaults.font.size = 12;
-  Chart.defaults.color = '#6A746F';
+  Chart.defaults.color = '#6B7080';
   Chart.defaults.borderColor = C.hair;
   Chart.defaults.plugins.legend.labels.usePointStyle = true;
   Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
   Chart.defaults.plugins.legend.labels.boxWidth = 7;
   Chart.defaults.plugins.legend.labels.boxHeight = 7;
   Chart.defaults.plugins.legend.labels.padding = 16;
-  Chart.defaults.plugins.tooltip.backgroundColor = '#10372B';
-  Chart.defaults.plugins.tooltip.cornerRadius = 10;
+  Chart.defaults.plugins.tooltip.backgroundColor = '#15171C';
+  Chart.defaults.plugins.tooltip.cornerRadius = 6;
   Chart.defaults.plugins.tooltip.padding = 10;
-  Chart.defaults.plugins.tooltip.titleFont = { family: "'Figtree'", weight: '600' };
-  Chart.defaults.elements.bar.borderRadius = 6;
+  Chart.defaults.plugins.tooltip.titleFont = { family: "'Inter'", weight: '600' };
+  Chart.defaults.elements.bar.borderRadius = 4;
   Chart.defaults.elements.bar.borderSkipped = false;
   Chart.defaults.elements.line.borderCapStyle = 'round';
 }
@@ -182,7 +182,7 @@ function renderOverview(v) {
         <p class="eyebrow">${S.asOfDate ? `As of the end of ${fmtDate(S.asOfDate)}` : 'Live, including your edits'}${t ? `, measured against the ${esc(t.version.replace(/ plan$/i, ''))} plan` : ''}</p>
         <h2>${headline}</h2>
         <div class="slots" style="grid-template-columns:repeat(${Math.min(nSlots, 32)},1fr)" aria-label="${conf} of ${goal} sponsor slots confirmed">${slots}</div>
-        <div class="slot-legend"><span><i style="background:#d8f6e9"></i>${conf} confirmed</span><span><i style="background:rgba(53,212,154,.5)"></i>${exp} expected from open deals</span><span><i style="background:rgba(255,255,255,.12)"></i>${Math.max(0, goal - conf - exp)} still unaccounted for</span></div>
+        <div class="slot-legend"><span><i style="background:#eef0ff"></i>${conf} confirmed</span><span><i style="background:rgba(154,165,255,.7)"></i>${exp} expected from open deals</span><span><i style="background:rgba(255,255,255,.12)"></i>${Math.max(0, goal - conf - exp)} still unaccounted for</span></div>
         <div class="hero-stats">
           <span><b>${inr(p.confirmed_value_inr)}</b>signed value</span>
           <span><b>${inr(p.weighted_open_value_inr)}</b>weighted open pipeline</span>
@@ -247,7 +247,7 @@ function renderOverview(v) {
   S.charts.trend = new Chart($('#trend'), {
     type: 'line',
     data: { labels: w.map(x => fmtDate(x.date).slice(0, 6)), datasets: [
-      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: C.cobalt, backgroundColor: 'rgba(53,212,154,.12)', fill: true, tension: 0.3, borderWidth: 2.5, pointRadius: 0 },
+      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: C.cobalt, backgroundColor: 'rgba(76,91,212,.08)', fill: true, tension: 0.3, borderWidth: 2.5, pointRadius: 0 },
       { label: 'Confirmed goal', data: w.map(x => x.confirmed_goal), borderColor: C.cobalt, borderDash: [4, 4], stepped: true, borderWidth: 1.5, pointRadius: 0 },
       { label: 'Qualified brands', data: w.map(x => x.qualified), borderColor: C.ink, tension: 0, borderWidth: 1.5, pointRadius: 0 },
       { label: 'Qualified goal', data: w.map(x => x.qualified_goal), borderColor: C.ink, borderDash: [4, 4], stepped: true, borderWidth: 1, pointRadius: 0 },
