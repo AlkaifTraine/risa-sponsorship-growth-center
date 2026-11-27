@@ -3,53 +3,51 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sponsorship Growth Center · RISA Growth APM</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='16' y='21' font-size='14' text-anchor='middle' fill='white' font-family='Arial' font-weight='700'>GC</text></svg>" />
+  <title>Sponsor OS · Sponsorship Growth Center</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%230A55FF'/><rect x='9' y='9' width='14' height='14' fill='white'/></svg>" />
+  <link rel="preload" href="assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="assets/styles.css" />
   <script src="vendor/sql-wasm.js"></script>
   <script src="vendor/chart.umd.min.js"></script>
   <script src="vendor/marked.umd.js"></script>
 </head>
 <body>
+  <header class="topbar">
+    <a class="mark" href="#/overview" aria-label="Sponsor OS home"><span class="glyph" aria-hidden="true"></span>Sponsor OS</a>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#/overview" data-r="overview">Command center</a>
+      <a href="#/campaigns" data-r="campaigns">Campaigns</a>
+      <a href="#/pipeline" data-r="pipeline">Pipeline &amp; cash</a>
+      <a href="#/brands" data-r="brands">Brands</a>
+      <a href="#/tasks" data-r="tasks">Tasks</a>
+      <a href="#/copilot" data-r="copilot">Analyst</a>
+      <a href="#/data" data-r="data">Method</a>
+    </nav>
+    <div class="asof" title="Every number is computed as of the end of this day (IST). Later records never leak into an earlier snapshot.">
+      <label for="asof-preset">As of</label>
+      <select id="asof-preset">
+        <option value="">Latest, incl. edits</option>
+        <option value="2025-01-15">15 Jan 2025, launch plan</option>
+        <option value="2025-02-15">15 Feb 2025, mid-campaign</option>
+        <option value="2025-03-15">15 Mar 2025, revised plan</option>
+        <option value="2025-04-11">11 Apr 2025, event eve</option>
+        <option value="2025-04-20">20 Apr 2025, data end</option>
+        <option value="custom">Pick a date…</option>
+      </select>
+      <input type="date" id="asof-date" min="2025-01-15" aria-label="Custom as-of date" />
+    </div>
+    <button class="btn primary ask" id="toggle-copilot">Ask the analyst <span aria-hidden="true">↗</span></button>
+  </header>
   <div id="app">
-    <aside class="side">
-      <div class="logo"><div class="mark">GC</div><div><b>Sponsorship<br/>Growth Center</b><small>CampusFest · sponsor-to-cash</small></div></div>
-      <nav class="nav" id="nav">
-        <a href="#/overview" data-r="overview"><span class="ico">◎</span>Command center</a>
-        <a href="#/campaigns" data-r="campaigns"><span class="ico">▤</span>Campaigns</a>
-        <a href="#/pipeline" data-r="pipeline"><span class="ico">⇶</span>Pipeline &amp; cash</a>
-        <a href="#/brands" data-r="brands"><span class="ico">◇</span>Brands</a>
-        <a href="#/tasks" data-r="tasks"><span class="ico">☑</span>Tasks</a>
-        <a href="#/copilot" data-r="copilot"><span class="ico">✦</span>AI copilot</a>
-        <a href="#/data" data-r="data"><span class="ico">ⓘ</span>Data &amp; method</a>
-      </nav>
-      <div class="foot" id="side-foot">Loading…</div>
-    </aside>
     <main>
-      <header class="top">
-        <div><h1 id="page-title">Command center</h1><div class="sub" id="page-sub"></div></div>
-        <div class="spacer"></div>
-        <div class="asof" title="Every number is computed as of the end of this day (IST). No later record leaks into an earlier snapshot.">
-          <label>AS OF</label>
-          <select id="asof-preset">
-            <option value="">Latest (incl. edits)</option>
-            <option value="2025-01-15">15 Jan · launch plan</option>
-            <option value="2025-02-15">15 Feb · mid-campaign</option>
-            <option value="2025-03-15">15 Mar · revised plan</option>
-            <option value="2025-04-11">11 Apr · event eve</option>
-            <option value="2025-04-20">20 Apr · data end</option>
-            <option value="custom">Custom date…</option>
-          </select>
-          <input type="date" id="asof-date" min="2025-01-15" />
-        </div>
-        <button class="btn primary" id="toggle-copilot">✦ Ask copilot</button>
-      </header>
+      <div class="page-head"><h1 id="page-title">Command center</h1><p class="sub" id="page-sub"></p></div>
       <section class="view" id="view"><div class="empty">Loading the sponsorship database…</div></section>
+      <footer class="foot" id="side-foot"></footer>
     </main>
-    <aside class="drawer" id="drawer"></aside>
+    <aside class="drawer" id="drawer" aria-label="AI analyst"></aside>
   </div>
   <div id="modal-root"></div>
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

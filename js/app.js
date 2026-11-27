@@ -41,13 +41,29 @@ function onSubmit(form, fn) {
   });
 }
 const ownerOptions = (sel) => act.teamList().map(o => `<option ${o.owner_name === sel ? 'selected' : ''}>${esc(o.owner_name)}</option>`).join('');
-const campaignOptions = (sel) => all(`SELECT sponsor_campaign_id id, campaign_name n FROM campaigns`).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id)} · ${esc(c.n)}</option>`).join('');
+const campaignOptions = (sel) => all(`SELECT sponsor_campaign_id id, campaign_name n FROM campaigns`).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.id)} ${esc(c.n)}</option>`).join('');
 const destroyCharts = () => { Object.values(S.charts).forEach(c => c.destroy()); S.charts = {}; };
 
 // ---------------------------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------------------------
+const C = { cobalt: '#0A55FF', cobaltInk: '#0039B8', wash: '#C9D8FF', ink: '#000000', grey: '#B9BDC4', cash: '#F0DE6E', hair: '#E3E5E9' };
+function chartDefaults() {
+  if (!window.Chart) return;
+  Chart.defaults.font.family = "'Geist', ui-sans-serif, system-ui, sans-serif";
+  Chart.defaults.font.size = 11.5;
+  Chart.defaults.color = '#6B6F76';
+  Chart.defaults.borderColor = C.hair;
+  Chart.defaults.plugins.legend.labels.boxWidth = 10;
+  Chart.defaults.plugins.legend.labels.boxHeight = 10;
+  Chart.defaults.plugins.tooltip.backgroundColor = '#000';
+  Chart.defaults.plugins.tooltip.cornerRadius = 0;
+  Chart.defaults.plugins.tooltip.titleFont = { family: "'Geist'", weight: '500' };
+  Chart.defaults.elements.bar.borderRadius = 0;
+}
+
 async function boot() {
+  chartDefaults();
   await initDB();
   S.ai = new Copilot({ getAsOf: () => ({ asOf: A(), label: asOfLabel() }), onUpdate: () => renderCopilotEverywhere() });
   $('#asof-date').max = todayIST();
@@ -76,19 +92,20 @@ function toggleDrawer(force) {
 async function updateFoot() {
   const edits = scalar(`SELECT COUNT(*) FROM activity_log`);
   const st = await aiStatus();
-  $('#side-foot').innerHTML = `<div><span class="dot on"></span>Data: CampusFest 2025 (RISA dataset)</div>
-    <div>${edits} change${edits === 1 ? '' : 's'} saved in this browser</div>
-    <div><span class="dot ${st.configured ? 'on' : 'off'}"></span>AI copilot: ${st.configured ? 'connected' : st.ok ? 'no API key on server' : 'server not reachable'}</div>`;
+  $('#side-foot').innerHTML = `<span><span class="dot on"></span>RISA sponsor dataset, CampusFest 2025</span>
+    <span>${edits} change${edits === 1 ? '' : 's'} saved in this browser</span>
+    <span><span class="dot ${st.configured ? 'on' : 'off'}"></span>AI analyst ${st.configured ? 'connected' : st.ok ? 'needs an API key on the server' : 'unreachable'}</span>
+    <span style="margin-left:auto">Built by Alkaif Khan for the RISA Labs APM-Growth assignment</span>`;
 }
 
 const ROUTES = {
-  overview: ['Command center', 'Targets, funnel, forecast and what needs attention'],
-  campaigns: ['Campaigns', 'Which acquisition channels create confirmed sponsors, and what to scale, fix or stop'],
-  pipeline: ['Pipeline & cash', 'Every opportunity by stage, with staleness, win probability, invoices and payments'],
-  brands: ['Brands', 'Sponsor prospects, qualification and outreach history'],
-  tasks: ['Tasks', 'Owners, deadlines and actions, including those created by the copilot'],
-  copilot: ['AI copilot', 'Ask questions about the live data, diagnose problems and turn decisions into tasks'],
-  data: ['Data & method', 'Sources vs assumptions, metric definitions, data quality, audit log, targets and reset'],
+  overview: ['Command center', 'Where the sponsorship target stands, and what to do about it this week.'],
+  campaigns: ['Campaigns', 'Which channels turn brands into paying sponsors, and which to scale, fix or stop.'],
+  pipeline: ['Pipeline & cash', 'Every deal by stage, how long it has sat there, and whether the money has arrived.'],
+  brands: ['Brands', 'Every sponsor prospect, its qualification and its outreach history.'],
+  tasks: ['Tasks', 'Who does what by when, including actions drafted by the analyst.'],
+  copilot: ['Growth analyst', 'Ask about the live data. Every answer shows the queries behind it.'],
+  data: ['Method', 'What is sourced and what is assumed, how each metric is defined, and every change made here.'],
 };
 function route() {
   const r = (location.hash.replace('#/', '') || 'overview').split('?')[0];
@@ -111,9 +128,10 @@ function render() {
 
 function snapshotBanner(extra = '') {
   const edits = scalar(`SELECT COUNT(*) FROM activity_log`);
-  return `<div class="banner"><b>Snapshot:</b> ${S.asOfDate ? `end of ${fmtDate(S.asOfDate)} (IST). Later records are excluded.` : 'latest, all source records plus edits made in this app.'}
-    <span class="muted">·</span> Source: RISA sponsor dataset, CampusFest 2025 (event 12–13 Apr 2025; records 15 Jan–20 Apr 2025)
-    ${edits ? `<span class="muted">·</span> <span class="badge b-app">${edits} app edit${edits > 1 ? 's' : ''}</span>` : ''} ${extra}</div>`;
+  return `<div class="banner"><b>${S.asOfDate ? `As of ${fmtDate(S.asOfDate)}` : 'Latest'}</b>
+    <span>${S.asOfDate ? 'End of day, IST. Anything recorded later is excluded.' : 'All source records plus edits made here.'}</span>
+    <span>CampusFest 2025 ran 12–13 April; records cover 15 January to 20 April.</span>
+    ${edits ? `<span class="badge b-app">${edits} edit${edits > 1 ? 's' : ''} in this browser</span>` : ''} ${extra}</div>`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -124,33 +142,40 @@ function renderOverview(v) {
   const findings = diagnostics(A());
   const kpi = (l, val, s, frac, cls = '') => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${val}</div><div class="s">${s}</div>${frac != null ? `<div class="bar"><i style="width:${Math.min(100, Math.max(0, frac * 100))}%"></i></div>` : ''}</div>`;
   const expWins = M.pipeline(A()).filter(x => x.is_open).reduce((s, x) => s + x.win_probability, 0);
+  const heroLine = t
+    ? `<span class="num">${p.confirmed_partnerships}</span> of ${t.confirmed_partnerships_goal} partnerships confirmed. <span class="cash"><span class="num">${inr(o.cash.cash_recorded_inr)}</span> of ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)} collected.</span>`
+    : `<span class="num">${p.confirmed_partnerships}</span> partnerships confirmed. <span class="cash"><span class="num">${inr(o.cash.cash_recorded_inr)}</span> collected.</span>`;
+  const topFinding = findings[0];
   v.innerHTML = `
-    ${snapshotBanner()}
+    <div class="hero"><h2>${heroLine}</h2>
+      <div class="side"><p>${S.asOfDate ? `As of the end of <b>${fmtDate(S.asOfDate)}</b>.` : '<b>Latest</b> data, including edits made here.'}</p>
+        ${topFinding ? `<p>Most urgent: <b>${esc(topFinding.title)}</b>.</p>` : ''}
+        <p>${t ? `Target version: ${esc(t.version)}, effective ${fmtDate(t.effective_at)}.` : 'No target was active yet on this date.'}</p></div></div>
     <div class="kpis">
-      ${kpi('Confirmed partnerships', `${p.confirmed_partnerships}${t ? `<span class="muted" style="font-size:15px"> / ${t.confirmed_partnerships_goal}</span>` : ''}`, t ? `${pct(t.confirmed_attainment)} of goal · ${t.confirmed_gap > 0 ? t.confirmed_gap + ' to go' : 'goal met'} <span class="muted">(${esc(t.version)})</span>` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Confirmed value', inr(p.confirmed_value_inr), `${inr(p.confirmed_cash_type_value_inr)} cash-type · ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
-      ${kpi('Cash recorded', inr(o.cash.cash_recorded_inr), `of ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)} collectible · ${o.cash.deals_with_payment} deal(s) paid`, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0, o.cash.cash_recorded_inr ? '' : 'warn')}
-      ${kpi('Qualified brands', `${f.qualified_brands}${t ? `<span class="muted" style="font-size:15px"> / ${t.qualified_brands_goal}</span>` : ''}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
-      ${kpi('Open pipeline', inr(p.open_value_inr), `${p.open_opportunities} deals · <b>${p.stale_open_opportunities} stale</b> · weighted ${inr(p.weighted_open_value_inr)}`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
-      ${kpi('Win rate (resolved)', pct(p.win_rate_resolved), `${p.confirmed_partnerships} won · ${p.lost} lost · ${p.withdrawn} withdrawn · avg deal ${inr(p.avg_confirmed_deal_inr)}`, p.win_rate_resolved)}
+      ${kpi('Confirmed partnerships', `${p.confirmed_partnerships}${t ? `<span class="muted"> / ${t.confirmed_partnerships_goal}</span>` : ''}`, t ? `${pct(t.confirmed_attainment)} of goal, ${t.confirmed_gap > 0 ? t.confirmed_gap + ' to go' : 'goal met'}` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Confirmed value', inr(p.confirmed_value_inr), `${inr(p.confirmed_cash_type_value_inr)} cash, ${inr(p.confirmed_in_kind_value_inr)} in-kind`, null)}
+      ${kpi('Cash collected', inr(o.cash.cash_recorded_inr), `of ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)} collectible, ${o.cash.deals_with_payment} deal${o.cash.deals_with_payment === 1 ? '' : 's'} paid`, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0, 'cashk')}
+      ${kpi('Qualified brands', `${f.qualified_brands}${t ? `<span class="muted"> / ${t.qualified_brands_goal}</span>` : ''}`, t ? `${pct(t.qualified_attainment)} of goal` : '', t ? t.qualified_attainment : null, t && t.qualified_gap <= 0 ? 'good' : 'warn')}
+      ${kpi('Open pipeline', inr(p.open_value_inr), `${p.open_opportunities} deals, <b>${p.stale_open_opportunities} stale</b>. Weighted ${inr(p.weighted_open_value_inr)}`, p.open_value_inr ? p.weighted_open_value_inr / p.open_value_inr : null)}
+      ${kpi('Win rate (resolved)', pct(p.win_rate_resolved), `${p.confirmed_partnerships} won, ${p.lost} lost, ${p.withdrawn} withdrawn. Average deal ${inr(p.avg_confirmed_deal_inr)}`, p.win_rate_resolved)}
     </div>
     <div class="grid g2">
-      <div class="card"><div class="card-head"><div><h2>Sponsor funnel: prospect → cash</h2><p class="hint">Brand-level steps, then opportunity-level steps. Percent = conversion from the previous step.</p></div></div>
+      <div class="card"><div class="card-head"><div><h2>From prospect to cash</h2><p class="hint">Brands first, then deals. Each percentage is conversion from the step above.</p></div></div>
         <div class="funnel" id="funnel"></div>
-        <p class="legend-note">Conversation = positive/neutral reply, meeting, inbound form or warm intro. Cash = payments logged in this app. The source dataset has no bank receipts.</p></div>
-      <div class="card"><div class="card-head"><div><h2>Progress vs goal</h2><p class="hint">Weekly snapshots. The goal line steps up when the revised plan takes effect.</p></div></div>
+        <p class="legend-note">A conversation is a positive or neutral reply, a meeting, an inbound form or a warm intro. Cash counts only payments logged here: the source data has no bank receipts.</p></div>
+      <div class="card"><div class="card-head"><div><h2>Progress against the goal</h2><p class="hint">Weekly snapshots. The dashed goal steps up on 15 March, when the plan was revised.</p></div></div>
         <div class="chart-box"><canvas id="trend"></canvas></div></div>
     </div>
     <div class="grid g-6040">
-      <div class="card"><div class="card-head"><div><h2>What needs attention</h2><p class="hint">Rule-based diagnostics on this snapshot. Each finding shows its evidence, rule and recommended action. Turn any into a task in one click.</p></div>
-        <button class="btn sm" id="ask-diag">✦ Ask copilot to prioritise</button></div>
+      <div class="card"><div class="card-head"><div><h2>What needs attention</h2><p class="hint">Rule-based checks on this snapshot. Each shows its evidence, the rule that fired and the action to take.</p></div>
+        <button class="btn sm" id="ask-diag">Ask the analyst to prioritise</button></div>
         <div class="findings">${findings.map((x, i) => `
           <div class="finding ${x.severity}"><div class="ft">${badge(x.severity, x.severity === 'opportunity' ? 'opportunity' : x.severity)} ${esc(x.title)}</div>
           <div class="fe">${esc(x.evidence)}</div><div class="fa"><b>Action:</b> ${esc(x.action)}</div>
-          <div class="row"><span class="fr">Rule: ${esc(x.rule)} · ${esc(x.area)}</span><button class="btn sm" data-task="${i}">+ Task</button></div></div>`).join('') || '<div class="empty">No issues detected on this snapshot.</div>'}
+          <div class="row"><span class="fr">${esc(x.area)}. Rule: ${esc(x.rule)}</span><button class="btn sm" data-task="${i}">Create task</button></div></div>`).join('') || '<div class="empty">No issues detected on this snapshot.</div>'}
         </div></div>
       <div class="grid" style="align-content:start">
-        <div class="card"><h2>Forecast & cash outlook</h2><p class="hint">Projected value = confirmed + Σ(open value × win probability by stage and channel, learned only from deals resolved by this date).</p>
+        <div class="card"><h2>Forecast and cash</h2><p class="hint">Projected value is confirmed value plus each open deal weighted by its win probability, learned only from deals already decided by this date.</p>
           <div class="kv">
             <div>Confirmed value</div><div><b>${inr(p.confirmed_value_inr)}</b> (${p.confirmed_partnerships} deals)</div>
             <div>Weighted open pipeline</div><div>${inr(p.weighted_open_value_inr)} of ${inr(p.open_value_inr)} open</div>
@@ -160,7 +185,7 @@ function renderOverview(v) {
             <div>Cash recorded</div><div>${inr(o.cash.cash_recorded_inr)} ${o.cash.invoiced_inr ? `· invoiced ${inr(o.cash.invoiced_inr)}` : ''}</div>
           </div>
           <div class="chart-box" style="height:150px;margin-top:10px"><canvas id="cashbar"></canvas></div></div>
-        <div class="card"><h2>Team</h2><p class="hint">Opportunity ownership on this snapshot.</p><div id="owners"></div></div>
+        <div class="card"><h2>Team</h2><p class="hint">Who owns which deals on this snapshot.</p><div id="owners"></div></div>
       </div>
     </div>`;
 
@@ -170,29 +195,29 @@ function renderOverview(v) {
   const max = Math.max(1, f.prospects_brands);
   $('#funnel').innerHTML = steps.map((s, i) => `<div class="fstep"><div class="name">${s[0]}</div><div class="track"><div class="fill" style="width:${Math.max(3, s[1] / max * 100)}%">${n(s[1])}</div></div>
       <div class="conv">${i ? pct(steps[i - 1][1] ? s[1] / steps[i - 1][1] : null) : ''}</div></div>`).join('') +
-    `<div class="fstep"><div class="name">Cash collected</div><div class="track"><div class="fill cash" style="width:${Math.max(3, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr * 100 * (f.confirmed_partnerships / max) : 3)}%">${inr(o.cash.cash_recorded_inr)}</div></div><div class="conv">${pct(o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0)} of ceiling</div></div>`;
+    `<div class="fstep"><div class="name">Cash collected</div><div class="track"><div class="fill cash" style="width:${Math.max(3, o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr * 100 * (f.confirmed_partnerships / max) : 3)}%">${inr(o.cash.cash_recorded_inr)}</div></div><div class="conv" title="Share of collectible cash">${pct(o.cash.max_collectible_from_confirmed_cash_deals_inr ? o.cash.cash_recorded_inr / o.cash.max_collectible_from_confirmed_cash_deals_inr : 0)} ₹</div></div>`;
 
   // trend
   const w = M.weeklySeries(A());
   S.charts.trend = new Chart($('#trend'), {
     type: 'line',
     data: { labels: w.map(x => fmtDate(x.date).slice(0, 6)), datasets: [
-      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: '#4f46e5', backgroundColor: 'rgba(79,70,229,.08)', fill: true, tension: .25, pointRadius: 2 },
-      { label: 'Confirmed goal', data: w.map(x => x.confirmed_goal), borderColor: '#4f46e5', borderDash: [5, 4], stepped: true, pointRadius: 0 },
-      { label: 'Qualified brands', data: w.map(x => x.qualified), borderColor: '#0d9488', tension: .25, pointRadius: 2 },
-      { label: 'Qualified goal', data: w.map(x => x.qualified_goal), borderColor: '#0d9488', borderDash: [5, 4], stepped: true, pointRadius: 0 },
+      { label: 'Confirmed partnerships', data: w.map(x => x.confirmed), borderColor: C.cobalt, backgroundColor: 'rgba(10,85,255,.07)', fill: true, tension: 0, borderWidth: 2, pointRadius: 0 },
+      { label: 'Confirmed goal', data: w.map(x => x.confirmed_goal), borderColor: C.cobalt, borderDash: [4, 4], stepped: true, borderWidth: 1.5, pointRadius: 0 },
+      { label: 'Qualified brands', data: w.map(x => x.qualified), borderColor: C.ink, tension: 0, borderWidth: 1.5, pointRadius: 0 },
+      { label: 'Qualified goal', data: w.map(x => x.qualified_goal), borderColor: C.ink, borderDash: [4, 4], stepped: true, borderWidth: 1, pointRadius: 0 },
     ] },
-    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom', align: 'start' } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, border: { display: false } } } },
   });
   S.charts.cash = new Chart($('#cashbar'), {
     type: 'bar',
     data: { labels: ['Value'], datasets: [
-      { label: 'Cash recorded', data: [o.cash.cash_recorded_inr], backgroundColor: '#0d9488' },
-      { label: 'Confirmed cash-type, not yet received', data: [Math.max(0, p.confirmed_cash_type_value_inr - o.cash.cash_recorded_inr)], backgroundColor: '#818cf8' },
-      { label: 'In-kind (no cash)', data: [p.confirmed_in_kind_value_inr], backgroundColor: '#cbd5e1' },
-      { label: 'Weighted open pipeline', data: [p.weighted_open_value_inr], backgroundColor: '#fcd34d' },
+      { label: 'Collected', data: [o.cash.cash_recorded_inr], backgroundColor: C.cash },
+      { label: 'Confirmed, not yet paid', data: [Math.max(0, p.confirmed_cash_type_value_inr - o.cash.cash_recorded_inr)], backgroundColor: C.cobalt },
+      { label: 'In-kind (no cash)', data: [p.confirmed_in_kind_value_inr], backgroundColor: C.grey },
+      { label: 'Weighted open pipeline', data: [p.weighted_open_value_inr], backgroundColor: C.wash },
     ] },
-    options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10.5 } } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${inr(c.raw)}` } } },
+    options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { position: 'bottom', align: 'start' }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${inr(c.raw)}` } } },
       scales: { x: { stacked: true, ticks: { callback: v => inr(v) } }, y: { stacked: true, display: false } } },
   });
   const owners = M.ownerPerformance(A());
@@ -220,7 +245,7 @@ function renderCampaigns(v) {
       <th class="n">Won</th><th class="n">Lost/WD</th><th class="n">Open</th><th class="n">Win rate</th><th class="n">Value won</th><th class="n">Open value</th><th class="n">Days to close</th>
       <th class="n">Spend</th><th class="n">₹ per win</th><th class="n">Hrs/wk</th><th>Owner</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="click" data-c="${r.campaign_id}">
-        <td><b>${esc(r.campaign)}</b><div class="muted small">${r.campaign_id} · ${esc(r.channel)} · ${r.group}${r.status !== 'active' ? ` · ${badge('high', r.status)}` : ''}</div></td>
+        <td><b>${esc(r.campaign)}</b><div class="muted small">${r.campaign_id}, ${esc(r.channel)}, ${r.group}${r.status !== 'active' ? ` ${badge('high', r.status)}` : ''}</div></td>
         <td title="${esc(r.verdict_reason)}">${badge(r.verdict, r.verdict)}</td><td class="n">${r.attempts}</td><td class="n">${r.brands_reached}</td><td class="n">${pct(r.conversation_rate)}</td>
         <td class="n">${pct(r.meeting_rate)}</td><td class="n">${r.qualified_brands}</td><td class="n">${r.opportunities}</td><td class="n"><b>${r.confirmed}</b></td><td class="n">${r.lost + r.withdrawn}</td>
         <td class="n">${r.open_opps}</td><td class="n">${pct(r.win_rate_resolved)}</td><td class="n">${inr(r.confirmed_value_inr)}</td><td class="n">${inr(r.open_value_inr)}</td>
@@ -238,10 +263,10 @@ function renderCampaigns(v) {
     <div id="sim"></div></div>`;
   $$('#camp-table tr[data-c]').forEach(tr => tr.addEventListener('click', () => campaignModal(tr.dataset.c)));
   S.charts.val = new Chart($('#c-val'), { type: 'bar', data: { labels: rows.map(r => r.campaign_id), datasets: [
-    { label: 'Confirmed value', data: rows.map(r => r.confirmed_value_inr), backgroundColor: '#4f46e5' }, { label: 'Open value', data: rows.map(r => r.open_value_inr), backgroundColor: '#fcd34d' }] },
+    { label: 'Confirmed value', data: rows.map(r => r.confirmed_value_inr), backgroundColor: C.cobalt }, { label: 'Open value', data: rows.map(r => r.open_value_inr), backgroundColor: C.wash }] },
     options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { title: i => rows[i[0].dataIndex].campaign, label: c => `${c.dataset.label}: ${inr(c.raw)}` } } }, scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: v => inr(v) } } } } });
   S.charts.eff = new Chart($('#c-eff'), { type: 'bar', data: { labels: rows.map(r => r.campaign_id), datasets: [
-    { label: 'Hours / week (simulated)', data: rows.map(r => r.team_hours_per_week), backgroundColor: '#cbd5e1', yAxisID: 'y' }, { label: 'Confirmed partnerships', data: rows.map(r => r.confirmed), backgroundColor: '#0d9488', yAxisID: 'y1' }] },
+    { label: 'Hours per week (simulated)', data: rows.map(r => r.team_hours_per_week), backgroundColor: C.grey, yAxisID: 'y' }, { label: 'Confirmed partnerships', data: rows.map(r => r.confirmed), backgroundColor: C.cobalt, yAxisID: 'y1' }] },
     options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { title: i => rows[i[0].dataIndex].campaign } } }, scales: { y: { beginAtZero: true, title: { display: true, text: 'hrs/wk' } }, y1: { beginAtZero: true, position: 'right', grid: { display: false }, title: { display: true, text: 'wins' } } } } });
   renderSimulator($('#sim'), rows);
 }
@@ -331,10 +356,10 @@ function renderPipeline(v) {
     <div class="kanban">${cols.map(s => {
       const list = opps.filter(x => x.stage === s);
       const val = list.reduce((a, x) => a + (s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr), 0);
-      return `<div class="col"><h3>${stageLabel(s)} <small>${list.length} · ${inr(val)}</small></h3>
+      return `<div class="col"><h3>${stageLabel(s)} <small>${list.length}, ${inr(val)}</small></h3>
         ${list.map(x => `<div class="kcard ${x.is_stale ? 'stale' : ''}" data-opp="${x.opportunity_id}"><div class="kt">${esc(x.brand_name)}</div>
           <div class="km"><b>${inr(s === 'partner_confirmed' ? x.confirmed_value_inr : x.proposed_value_inr)}</b>${x.support_type === 'in_kind' ? badge('sim', 'in-kind') : ''}<span>${esc(x.sponsor_campaign_id)}</span><span>${esc(x.owner_name || '')}</span></div>
-          <div class="km">${x.is_open ? `${x.days_in_stage}d in stage · P(win) ${pct(x.win_probability)}` : `since ${fmtDate(x.stage_since)}`}${x.is_stale ? ' ' + badge('medium', 'stale') : ''}
+          <div class="km">${x.is_open ? `${x.days_in_stage} days in stage, ${pct(x.win_probability)} to win` : `since ${fmtDate(x.stage_since)}`}${x.is_stale ? ' ' + badge('medium', 'stale') : ''}
           ${s === 'partner_confirmed' && x.support_type !== 'in_kind' ? (x.cash_received_inr ? badge('good', 'paid ' + inr(x.cash_received_inr)) : badge('high', 'no cash logged')) : ''}</div></div>`).join('') || '<div class="empty small">—</div>'}
       </div>`; }).join('')}</div>
     <div class="card"><h2>Collections ledger</h2><p class="hint">Invoices and payments logged against confirmed cash deals. Collectible ceiling: ${inr(o.cash.max_collectible_from_confirmed_cash_deals_inr)}. TDS (2% u/s 194C) is recorded separately, because it is deducted at source, not received in the bank.</p>
@@ -472,12 +497,12 @@ function renderTasks(v) {
     .filter(t => (!f.owner || t.owner_name === f.owner) && (!f.by || (f.by === 'copilot' ? (t.created_by || '').startsWith('copilot') : !(t.created_by || '').startsWith('copilot'))));
   const counts = { open: tasks.filter(t => t.status !== 'done').length, overdue: tasks.filter(t => t.status !== 'done' && t.due_date && t.due_date < today).length, ai: tasks.filter(t => (t.created_by || '').startsWith('copilot')).length };
   v.innerHTML = `<div class="row wrap"><div class="filters"><select id="tf-o"><option value="">All owners</option>${ownerOptions(f.owner)}</select>
-    <select id="tf-b"><option value="">Created by anyone</option><option value="copilot" ${f.by === 'copilot' ? 'selected' : ''}>Created by copilot</option><option value="user" ${f.by === 'user' ? 'selected' : ''}>Created by team</option></select></div>
-    <span class="muted small">${counts.open} open · <b style="color:var(--red)">${counts.overdue} overdue</b> · ${counts.ai} from copilot · dates are real (today ${fmtDate(today)})</span>
+    <select id="tf-b"><option value="">Created by anyone</option><option value="copilot" ${f.by === 'copilot' ? 'selected' : ''}>Drafted by the analyst</option><option value="user" ${f.by === 'user' ? 'selected' : ''}>Created by team</option></select></div>
+    <span class="muted small">${counts.open} open, <b>${counts.overdue} overdue</b>, ${counts.ai} drafted by the analyst. Due dates are real (today is ${fmtDate(today)}).</span>
     <div style="flex:1"></div><button class="btn primary" id="new-task">+ New task</button></div>
     <div class="kanban">${act.TASK_STATUS.map(s => { const list = tasks.filter(t => t.status === s); return `<div class="col"><h3>${s.replace('_', ' ')} <small>${list.length}</small></h3>
       ${list.map(t => `<div class="kcard ${t.status !== 'done' && t.due_date && t.due_date < today ? 'overdue' : ''}" data-t="${t.task_id}"><div class="kt">${esc(t.title)}</div>
-        <div class="km">${badge(t.priority)}<span>${esc(t.owner_name || 'unassigned')}</span><span>due ${fmtDate(t.due_date)}</span>${(t.created_by || '').startsWith('copilot') ? badge('ai', '✦ copilot') : ''}</div>
+        <div class="km">${badge(t.priority)}<span>${esc(t.owner_name || 'unassigned')}</span><span>due ${fmtDate(t.due_date)}</span>${(t.created_by || '').startsWith('copilot') ? badge('ai', 'analyst') : ''}</div>
         ${t.related_name ? `<div class="km">↳ ${esc(t.related_type)}: ${esc(t.related_name)}</div>` : ''}
         <div class="km" style="margin-top:6px"><select data-ts="${t.task_id}">${act.TASK_STATUS.map(x => `<option ${x === t.status ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>`).join('') || '<div class="empty small">—</div>'}</div>`; }).join('')}</div>`;
   $('#tf-o').addEventListener('change', e => { f.owner = e.target.value; render(); });
@@ -526,10 +551,10 @@ function renderCopilot(el) {
   const ai = S.ai;
   let shell = $('.cp', el);
   if (!shell) {
-    el.innerHTML = `<div class="cp"><div class="cp-head"><div style="flex:1"><b>✦ Growth Analyst & Copilot</b><span class="st" data-st></span></div>
+    el.innerHTML = `<div class="cp"><div class="cp-head"><div style="flex:1"><b>Growth analyst</b><span class="st" data-st></span></div>
       <button class="btn sm" data-new>New chat</button>${el.id === 'drawer' ? '<button class="btn sm ghost" data-close>✕</button>' : ''}</div>
       <div class="cp-msgs" data-msgs></div><div class="cp-suggest" data-sug></div>
-      <form class="cp-input" data-form><textarea placeholder="Ask about targets, campaigns, deals, cash… or ask it to create tasks" data-in></textarea><button class="btn primary" type="submit" data-send>Send</button></form></div>`;
+      <form class="cp-input" data-form><textarea placeholder="Ask about targets, campaigns, deals or cash, or ask for a task" data-in></textarea><button class="btn primary" type="submit" data-send>Send</button></form></div>`;
     shell = $('.cp', el);
     $('[data-new]', el).addEventListener('click', () => ai.reset());
     $('[data-close]', el)?.addEventListener('click', () => toggleDrawer(false));
@@ -537,12 +562,12 @@ function renderCopilot(el) {
     form.addEventListener('submit', e => { e.preventDefault(); const q = input.value; input.value = ''; ai.ask(q); });
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   }
-  $('[data-st]', el).textContent = `Reads live data · as of ${S.asOfDate || 'latest'}${ai.model ? ` · ${ai.model}` : ''}`;
+  $('[data-st]', el).textContent = `live data, as of ${S.asOfDate || 'latest'}${ai.model ? `, ${ai.model}` : ''}`;
   $('[data-send]', el).disabled = ai.busy;
   const msgs = $('[data-msgs]', el);
   if (!ai.messages.length) {
-    msgs.innerHTML = `<div class="msg assistant"><p>I answer from the <b>live data in this app</b>: the RISA sponsor dataset plus any edits you make. Every number comes from a query you can inspect under <i>Evidence</i>.</p>
-      <p>I can compare campaigns, diagnose bottlenecks, forecast against target, and draft tasks or updates for you to confirm. If the data can't answer something, I'll say so.</p></div>`;
+    msgs.innerHTML = `<div class="msg assistant"><p>I work from the live data in this app: the RISA sponsor dataset plus any edits you make. Every number I give comes from a query you can open under <i>Evidence</i>.</p>
+      <p>I can compare campaigns, find bottlenecks, forecast against the target, and draft tasks or updates for you to confirm. When the data can't answer something, I'll say so.</p></div>`;
     $('[data-sug]', el).innerHTML = SUGGESTIONS.map(s => `<button class="chip" type="button">${esc(s)}</button>`).join('');
     $$('[data-sug] .chip', el).forEach(c => c.addEventListener('click', () => ai.ask(c.textContent)));
   } else {
