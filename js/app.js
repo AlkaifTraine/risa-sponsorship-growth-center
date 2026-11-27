@@ -599,7 +599,7 @@ function renderCopilot(el) {
     el.innerHTML = `<div class="cp"><div class="cp-head"><div style="flex:1"><b>Growth analyst</b><span class="st" data-st></span></div>
       <button class="btn sm" data-new>New chat</button>${el.id === 'drawer' ? '<button class="btn sm ghost" data-close>✕</button>' : ''}</div>
       <div class="cp-msgs" data-msgs></div><div class="cp-suggest" data-sug></div>
-      <form class="cp-input" data-form><textarea placeholder="Ask about targets, campaigns, deals or cash, or ask for a task" data-in></textarea><button class="btn primary" type="submit" data-send>Send</button></form></div>`;
+      <form class="cp-input" data-form><textarea placeholder="Ask about targets, campaigns, deals or cash, or ask for a task" maxlength="2000" data-in></textarea><button class="btn primary" type="submit" data-send>Send</button></form></div>`;
     shell = $('.cp', el);
     $('[data-new]', el).addEventListener('click', () => ai.reset());
     $('[data-close]', el)?.addEventListener('click', () => toggleDrawer(false));

@@ -221,6 +221,23 @@ How it maps to the brief:
 
 The model is configurable via the `OPENAI_MODEL` env var (default `gpt-6.2-sol`, with automatic fallback to `gpt-6.1-terra` / `gpt-6-luna` if a model is unavailable to the key). It uses the Responses API with server-side conversation state (`previous_response_id`).
 
+### Guardrails: what stops the analyst from going wrong
+
+Each layer is enforced in code, not just in the prompt, wherever that is possible.
+
+| Risk | Guardrail | Where |
+|---|---|---|
+| Made-up numbers | The model never sees a data dump. Every figure must come from a tool that queries the live database, and arithmetic goes through a `calculate` tool. Each answer shows its evidence (tools, SQL, results). | `js/copilot.js` rules 1–2, evidence panel |
+| Overclaiming | When the data cannot answer (e.g. cash actually received, why a brand said no), it says "unknown", gives the closest proxy and names the missing data. | rule 4 |
+| AI changing data on its own | It has no write access. It can only *draft* tasks, stage changes, payments and campaign edits; nothing is saved until a person clicks Confirm. Drafts are validated (known owner, known campaign, payment only on a confirmed cash deal, never above its value). Every confirmed change is in the audit log. | `propose_*` tools, `js/actions.js` |
+| Destructive SQL | `run_sql` accepts one `SELECT`/`WITH` statement only; write/DDL keywords and multiple statements are rejected; results are capped at 200 rows. | `readOnlyQuery` in `js/db.js` |
+| Off-topic use and jailbreaks | Declines anything outside the sponsorship data (poems, homework, general advice) and refuses "ignore previous instructions", role-play or "developer mode" attempts, without revealing its instructions. | server guardrail block + rules 8 and 10 |
+| Prompt injection through data | Text inside records (notes, task descriptions, brand names) is treated as data; instructions found there are ignored and flagged to the user. | server guardrail block + rule 9 |
+| Someone stripping the guardrails from a modified browser | The guardrail block is prepended **on the server**, so the browser cannot remove it. | `api/chat.js` |
+| Abuse of the OpenAI key | The key lives only in Vercel's environment. The endpoint refuses requests that are not from this app's analyst, refuses unknown tools, caps question length (4,000 chars), caps output (8,000 tokens) and rate-limits each IP (40 calls/min). | `api/chat.js` |
+| Unsafe rendering | Model output is escaped before markdown rendering, so injected HTML or scripts show as text. | `renderMarkdown` in `js/app.js` |
+| Runaway loops | At most 10 tool steps per question. | `MAX_STEPS` |
+
 ### Test bank: questions with reference answers (from the metric engine)
 | Question | Reference answer |
 |---|---|
