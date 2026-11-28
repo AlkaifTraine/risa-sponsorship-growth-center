@@ -3,6 +3,7 @@ import * as M from './metrics.js';
 import { diagnostics } from './diagnostics.js';
 import * as act from './actions.js';
 import { Copilot, aiStatus } from './copilot.js';
+import * as X from './experiments.js';
 
 // ---------------------------------------------------------------------------------------------
 // State & helpers
@@ -116,6 +117,25 @@ async function boot() {
   onChange(() => { render(); });
   route();
   updateFoot();
+  setTimeout(showGuide, 1800);
+}
+// First visit: a small guide to the three things worth trying. Dismissal is remembered in this browser.
+function showGuide() {
+  let seen = false; try { seen = localStorage.getItem('dealroom.guide') === 'done'; } catch {}
+  if (seen || $('#guide')) return;
+  const g = document.createElement('aside'); g.id = 'guide'; g.className = 'guide'; g.setAttribute('aria-label', 'Getting started');
+  g.innerHTML = `<div class="g-head"><b>New here? Try these three</b><button class="btn ghost sm" data-gx aria-label="Dismiss">✕</button></div>
+    <button class="g-step" data-g="replay"><span>1</span><div><b>Replay the season</b><small>Watch sponsors land, January to the festival</small></div></button>
+    <button class="g-step" data-g="ask"><span>2</span><div><b>Ask the analyst</b><small>"Which campaign should we stop, and why?"</small></div></button>
+    <button class="g-step" data-g="xp"><span>3</span><div><b>See next season's plan</b><small>₹29.6 L base cash and the five experiments</small></div></button>
+    <p class="g-foot">Press <kbd data-modkey>Ctrl K</kbd> anytime to search or ask.</p>`;
+  document.body.appendChild(g);
+  const done = () => { try { localStorage.setItem('dealroom.guide', 'done'); } catch {} g.remove(); };
+  $('[data-gx]', g).addEventListener('click', done);
+  $('[data-g="replay"]', g).addEventListener('click', () => { g.querySelector('[data-g="replay"]').classList.add('done'); if (S.route !== 'overview') { S.autoplay = true; location.hash = '#/overview'; } else startReplay(); });
+  $('[data-g="ask"]', g).addEventListener('click', () => { g.querySelector('[data-g="ask"]').classList.add('done'); askCopilot('Which campaign should we stop, which should we scale, and why?'); });
+  $('[data-g="xp"]', g).addEventListener('click', () => { g.querySelector('[data-g="xp"]').classList.add('done'); location.hash = '#/experiments'; });
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent); $$('[data-modkey]', g).forEach(k => { k.textContent = mac ? '⌘K' : 'Ctrl K'; });
 }
 function toggleDrawer(force) {
   S.drawerOpen = force ?? !S.drawerOpen;
@@ -136,6 +156,7 @@ async function updateFoot() {
 const ROUTES = {
   overview: ['Command center', 'Where the sponsorship target stands, and what to do about it this week.'],
   campaigns: ['Campaigns', 'Which channels turn brands into paying sponsors, and which to scale, fix or stop.'],
+  experiments: ['Experiments', 'Next season\'s cash plan and the five bets behind it, each with a live signal, decision thresholds and an owner.'],
   pipeline: ['Pipeline & cash', 'Every deal by stage, how long it has sat there, and whether the money has arrived.'],
   brands: ['Brands', 'Every sponsor prospect, its qualification and its outreach history.'],
   tasks: ['Tasks', 'Who does what by when, including actions drafted by the analyst.'],
@@ -160,7 +181,7 @@ function render() {
   $('#page-title').textContent = t; $('#page-sub').textContent = sub;
   const v = $('#view');
   try {
-    ({ overview: renderOverview, campaigns: renderCampaigns, pipeline: renderPipeline, brands: renderBrands, tasks: renderTasks, copilot: renderCopilotPage, data: renderData })[S.route](v);
+    ({ overview: renderOverview, campaigns: renderCampaigns, experiments: renderExperiments, pipeline: renderPipeline, brands: renderBrands, tasks: renderTasks, copilot: renderCopilotPage, data: renderData })[S.route](v);
   } catch (e) { console.error(e); v.innerHTML = `<div class="card"><b>Something went wrong rendering this view.</b><pre class="mono">${esc(e.stack || e.message)}</pre></div>`; }
   if (S.drawerOpen) renderCopilot($('#drawer'));
   updateFoot();
@@ -306,6 +327,7 @@ function renderOverview(v) {
         <div class="ring-box"><svg class="ring" viewBox="0 0 190 190" aria-hidden="true"><circle class="bg" cx="95" cy="95" r="${RING_R}"/><circle class="fg" id="h-ringfg" cx="95" cy="95" r="${RING_R}" stroke-dasharray="${RING_C}" stroke-dashoffset="${intro ? RING_C : RING_C * (1 - cashFrac)}" transform="rotate(-90 95 95)"/></svg>
         <div class="ring-center" id="h-ringc">${parts.ring}</div></div>
         <p class="ring-cap" id="h-cap">${parts.cap}</p>
+        <a class="plan-link" href="#/experiments">Next season's plan: <b>${inr(X.PLAN.base)}</b> cash, stretch ${inr(X.PLAN.stretch)}</a>
       </div>
       <div class="replay">
         <button class="rp-play" id="rp-play" aria-label="Replay the season" title="Replay the season, day by day"><svg viewBox="0 0 24 24" class="i-play"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg viewBox="0 0 24 24" class="i-pause"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -319,6 +341,13 @@ function renderOverview(v) {
         </div>
         <span class="rp-date" id="rp-date">${replayLabel(cur)}</span>
       </div>
+    </section>
+    <section class="focus" aria-label="This week's priorities">
+      <div class="focus-head"><h2>Fix these first</h2><span class="muted small">The ${Math.min(3, findings.length)} highest-impact problems on this snapshot. ${findings.length > 3 ? `<button class="linkish" data-allchecks>See all ${findings.length} checks</button>` : ''}</span></div>
+      <div class="focus-row">${findings.slice(0, 3).map((x, i) => `<article class="fcard ${x.severity}">
+        <div class="fc-top">${badge(x.severity, x.severity)}<span class="muted small">${esc(x.area)}</span></div>
+        <h3>${esc(x.title)}</h3><p>${esc(x.action.split('. ')[0].replace(/\.$/, ''))}.</p>
+        <div class="fc-act"><button class="btn sm primary" data-task="${i}">Create task</button><button class="btn sm ghost" data-why="${i}">Ask why</button></div></article>`).join('')}</div>
     </section>
     <div class="kpis">
       ${kpi('Confirmed sponsors', `${NUM('k-conf', conf)}${t ? `<span class="muted"> / ${goal}</span>` : ''}${delta('confirmed')}`, t ? `${pct(t.confirmed_attainment)} of goal` : 'No target active yet', t ? t.confirmed_attainment : null, t && t.confirmed_gap <= 0 ? 'good' : 'warn')}
@@ -336,7 +365,7 @@ function renderOverview(v) {
         <div class="chart-box"><canvas id="trend"></canvas></div></div>
     </div>
     <div class="grid g-6040">
-      <div class="card"><div class="card-head"><div><h2>What needs attention</h2><p class="hint">Rule-based checks on this snapshot. Each shows its evidence, the rule that fired and the action to take.</p></div>
+      <div class="card" id="all-checks"><div class="card-head"><div><h2>All checks</h2><p class="hint">Rule-based checks on this snapshot. Each shows its evidence, the rule that fired and the action to take.</p></div>
         <button class="btn sm" id="ask-diag">Ask the analyst to prioritise</button></div>
         <div class="findings">${findings.map((x, i) => `
           <div class="finding ${x.severity}"><div class="ft">${badge(x.severity, x.severity === 'opportunity' ? 'opportunity' : x.severity)} ${esc(x.title)}</div>
@@ -402,6 +431,9 @@ function renderOverview(v) {
   tweenNums(v, intro);
   bindReplay();
   if (S.autoplay) { S.autoplay = false; setTimeout(startReplay, 400); }
+  $('[data-allchecks]', v)?.addEventListener('click', () => $('#all-checks').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }));
+  $$('[data-why]', v).forEach(b => b.addEventListener('click', () => { const x = findings[+b.dataset.why];
+    askCopilot(`Explain this finding with evidence from the data, and tell me the single most valuable action and who should own it: "${x.title}". ${x.evidence}`); }));
   $('#ask-diag').addEventListener('click', () => askCopilot('Look at the current diagnostics and tell me the 3 actions that would add the most to our target and cash collection, with evidence. Then propose tasks for them.'));
 }
 
@@ -411,22 +443,35 @@ function renderOverview(v) {
 function renderCampaigns(v) {
   const rows = M.campaignPerformance(A());
   const tot = k => rows.reduce((s, r) => s + (r[k] || 0), 0);
+  // Column spec: core columns always show; the rest appear with "More columns".
+  const COLS = [
+    { h: 'Campaign', core: 1, td: r => `<b>${esc(r.campaign)}</b><div class="muted small">${r.campaign_id}, ${esc(r.channel)}, ${r.group}${r.status !== 'active' ? ` ${badge('high', r.status)}` : ''}</div>`, tot: '<b>Total</b>' },
+    { h: 'Verdict', core: 1, td: r => `<span title="${esc(r.verdict_reason)}">${badge(r.verdict, vLabel(r.verdict))}</span>`, tot: '' },
+    { h: 'Attempts', n: 1, core: 1, td: r => r.attempts, tot: tot('attempts') },
+    { h: 'Brands', n: 1, td: r => r.brands_reached, tot: '–' },
+    { h: 'Conv. rate', n: 1, td: r => pct(r.conversation_rate), tot: '' },
+    { h: 'Meeting rate', n: 1, core: 1, td: r => pct(r.meeting_rate), tot: '' },
+    { h: 'Qualified', n: 1, td: r => r.qualified_brands, tot: tot('qualified_brands') },
+    { h: 'Opps', n: 1, core: 1, td: r => r.opportunities, tot: tot('opportunities') },
+    { h: 'Won', n: 1, core: 1, td: r => `<b>${r.confirmed}</b>`, tot: `<b>${tot('confirmed')}</b>` },
+    { h: 'Lost/WD', n: 1, td: r => r.lost + r.withdrawn, tot: tot('lost') + tot('withdrawn') },
+    { h: 'Open', n: 1, td: r => r.open_opps, tot: tot('open_opps') },
+    { h: 'Win rate', n: 1, core: 1, td: r => pct(r.win_rate_resolved), tot: '' },
+    { h: 'Value won', n: 1, core: 1, td: r => inr(r.confirmed_value_inr), tot: inr(tot('confirmed_value_inr')) },
+    { h: 'Open value', n: 1, td: r => inr(r.open_value_inr), tot: inr(tot('open_value_inr')) },
+    { h: 'Days to close', n: 1, td: r => r.avg_days_to_confirm ?? '–', tot: '' },
+    { h: 'Spend', n: 1, td: r => inr(r.spent_inr), tot: inr(tot('spent_inr')) },
+    { h: '₹ per win', n: 1, core: 1, td: r => r.cost_per_confirmed_inr != null ? inr(r.cost_per_confirmed_inr) : '–', tot: '' },
+    { h: 'Hrs/wk', n: 1, core: 1, td: r => r.team_hours_per_week ?? '–', tot: tot('team_hours_per_week') },
+    { h: 'Owner', td: r => `<span class="who">${avatar(r.owner)}${esc(r.owner)}</span>`, tot: '' },
+  ];
+  const cls = c => [c.n ? 'n' : '', c.core ? '' : 'x'].join(' ').trim();
   v.innerHTML = `${snapshotBanner()}
-  <div class="card"><div class="card-head"><div><h2>Campaign scorecard</h2><p class="hint">Opportunities, value and wins are attributed to the <b>originating campaign</b> (source of record). Touch metrics count every campaign that touched a brand.
-     Budget/spend/hours are <span class="badge b-sim">simulated assumptions</span> unless edited. Click a row to edit or drill in.</p></div></div>
-    <div class="scroll"><table class="t" id="camp-table"><thead><tr>
-      <th>Campaign</th><th>Verdict</th><th class="n">Attempts</th><th class="n">Brands</th><th class="n">Conv. rate</th><th class="n">Meeting rate</th><th class="n">Qualified</th><th class="n">Opps</th>
-      <th class="n">Won</th><th class="n">Lost/WD</th><th class="n">Open</th><th class="n">Win rate</th><th class="n">Value won</th><th class="n">Open value</th><th class="n">Days to close</th>
-      <th class="n">Spend</th><th class="n">₹ per win</th><th class="n">Hrs/wk</th><th>Owner</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="click" data-c="${r.campaign_id}">
-        <td><b>${esc(r.campaign)}</b><div class="muted small">${r.campaign_id}, ${esc(r.channel)}, ${r.group}${r.status !== 'active' ? ` ${badge('high', r.status)}` : ''}</div></td>
-        <td title="${esc(r.verdict_reason)}">${badge(r.verdict, vLabel(r.verdict))}</td><td class="n">${r.attempts}</td><td class="n">${r.brands_reached}</td><td class="n">${pct(r.conversation_rate)}</td>
-        <td class="n">${pct(r.meeting_rate)}</td><td class="n">${r.qualified_brands}</td><td class="n">${r.opportunities}</td><td class="n"><b>${r.confirmed}</b></td><td class="n">${r.lost + r.withdrawn}</td>
-        <td class="n">${r.open_opps}</td><td class="n">${pct(r.win_rate_resolved)}</td><td class="n">${inr(r.confirmed_value_inr)}</td><td class="n">${inr(r.open_value_inr)}</td>
-        <td class="n">${r.avg_days_to_confirm ?? '–'}</td><td class="n">${inr(r.spent_inr)}</td><td class="n">${r.cost_per_confirmed_inr != null ? inr(r.cost_per_confirmed_inr) : '–'}</td>
-        <td class="n">${r.team_hours_per_week ?? '–'}</td><td>${esc(r.owner)}</td></tr>`).join('')}
-      <tr><td><b>Total</b></td><td></td><td class="n">${tot('attempts')}</td><td class="n muted">–</td><td></td><td></td><td class="n">${tot('qualified_brands')}</td><td class="n">${tot('opportunities')}</td><td class="n"><b>${tot('confirmed')}</b></td>
-        <td class="n">${tot('lost') + tot('withdrawn')}</td><td class="n">${tot('open_opps')}</td><td></td><td class="n">${inr(tot('confirmed_value_inr'))}</td><td class="n">${inr(tot('open_value_inr'))}</td><td></td><td class="n">${inr(tot('spent_inr'))}</td><td></td><td class="n">${tot('team_hours_per_week')}</td><td></td></tr>
+  <div class="card"><div class="card-head"><div><h2>Campaign scorecard</h2><p class="hint">Wins and value are credited to the campaign that originated the deal. Budget, spend and hours are <span class="badge b-sim">simulated</span> until you edit them. Click a row to edit, pause or drill in.</p></div>
+      <div class="row"><label class="small toggle"><input type="checkbox" id="camp-all" ${S.campAll ? 'checked' : ''}> More columns</label><button class="btn primary" id="new-camp">+ New campaign</button></div></div>
+    <div class="scroll"><table class="t ${S.campAll ? 'show-all' : ''}" id="camp-table"><thead><tr>${COLS.map(c => `<th class="${cls(c)}">${c.h}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(r => `<tr class="click" data-c="${r.campaign_id}">${COLS.map(c => `<td class="${cls(c)}">${c.td(r)}</td>`).join('')}</tr>`).join('')}
+      <tr class="tot">${COLS.map(c => `<td class="${cls(c)}">${c.tot}</td>`).join('')}</tr>
       </tbody></table></div></div>
   <div class="grid g2">
     <div class="card"><h2>Where the value comes from</h2><p class="hint">Confirmed vs open value by originating campaign.</p><div class="chart-box"><canvas id="c-val"></canvas></div></div>
@@ -436,6 +481,8 @@ function renderCampaigns(v) {
     <p class="hint">Move weekly hours between campaigns and see a <i>scenario</i> estimate of extra wins over the remaining weeks. It uses each campaign's historical wins per team-hour with a 50% diminishing-returns haircut. It is a planning aid, not a forecast.</p>
     <div id="sim"></div></div>`;
   $$('#camp-table tr[data-c]').forEach(tr => tr.addEventListener('click', () => campaignModal(tr.dataset.c)));
+  $('#camp-all').addEventListener('change', e => { S.campAll = e.target.checked; $('#camp-table').classList.toggle('show-all', S.campAll); });
+  $('#new-camp').addEventListener('click', newCampaignModal);
   S.charts.val = new Chart($('#c-val'), { type: 'bar', data: { labels: rows.map(r => r.campaign_id), datasets: [
     { label: 'Confirmed value', data: rows.map(r => r.confirmed_value_inr), backgroundColor: C.cobalt }, { label: 'Open value', data: rows.map(r => r.open_value_inr), backgroundColor: C.wash }] },
     options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { title: i => rows[i[0].dataIndex].campaign, label: c => `${c.dataset.label}: ${inr(c.raw)}` } } }, scales: { x: { stacked: true }, y: { stacked: true, ticks: { callback: v => inr(v) } } } } });
@@ -479,6 +526,25 @@ function renderSimulator(el, rows) {
   draw();
 }
 
+function newCampaignModal() {
+  const m = modal('New campaign', `<form class="form" id="nc-form">
+    <label class="wide">Name<input name="campaign_name" required placeholder="e.g. Alumni founder introductions"></label>
+    <label>Channel<select name="channel">${act.CHANNELS.map(c => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}</select></label>
+    <label>Owner<select name="owner_name">${act.teamList().map(o => `<option>${esc(o.owner_name)}</option>`).join('')}</select></label>
+    <label>Start<input type="date" name="planned_start_at" value="${todayIST()}"></label>
+    <label>End<input type="date" name="planned_end_at"></label>
+    <label>Budget (₹)<input type="number" name="budget_inr" min="0" step="1000" placeholder="0"></label>
+    <label>Team hours per week<input type="number" name="team_hours_per_week" min="0" step="0.5" placeholder="2"></label>
+    <label class="wide">Objective<input name="objective" placeholder="What this campaign should achieve"></label>
+    <label class="wide">Audience<input name="audience" placeholder="Who it targets"></label>
+    <p class="wide muted small">It starts with no activity, so its verdict reads "Too early" until it has attempts and deals. Log outreach from a brand's page and attribute deals to it from the pipeline.</p>
+    <div class="wide"><button class="btn primary" type="submit">Create campaign</button></div></form>`);
+  $('#nc-form', m).addEventListener('submit', async e => {
+    e.preventDefault();
+    try { const id = await act.createCampaign(formData(e.target)); closeModal(); toast(`Campaign ${id} created`); }
+    catch (err) { toast(err.message, true); }
+  });
+}
 function campaignModal(id) {
   const r = M.campaignPerformance(A()).find(x => x.campaign_id === id);
   const c = one(`SELECT * FROM campaigns c LEFT JOIN campaign_plans p USING(sponsor_campaign_id) WHERE sponsor_campaign_id=$c`, { $c: id });
@@ -619,6 +685,89 @@ function initCmdk() {
   $('#open-cmdk')?.addEventListener('click', cmdkOpen);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   $$('[data-modkey]').forEach(k => { k.textContent = mac ? '⌘K' : 'Ctrl K'; });
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Experiments: next season's plan and the five bets, run against pre-agreed thresholds
+// ---------------------------------------------------------------------------------------------
+function fmtUnit(x, v) { return v == null ? '–' : x.unit === '%' ? `${+v}%` : x.unit === '/wk' ? `${+v} a week` : `${+v}`; }
+function bandHTML(x, base, rs) {
+  const span = x.max - x.min, pos = v => Math.max(0, Math.min(100, (v - x.min) / span * 100));
+  let from = x.min;
+  const zones = x.zones.map(z => { const to = Math.min(z.to, x.max); const h = `<span class="z z-${z.v}" style="left:${pos(from)}%;width:${pos(to) - pos(from)}%"></span>`; from = to; return h; }).join('');
+  const ticks = x.zones.slice(0, -1).map(z => `<span class="tk" style="left:${pos(z.to)}%">${fmtUnit(x, z.to)}</span>`).join('');
+  const bm = base.value != null ? `<span class="mk base" style="left:${pos(base.value)}%" title="2025 baseline: ${fmtUnit(x, base.value)}"><i></i><em>2025: ${fmtUnit(x, base.value)}</em></span>` : '';
+  const pts = rs.map((r, i) => `<span class="mk rd ${i === rs.length - 1 ? 'last' : ''}" style="left:${pos(r.value)}%" title="${fmtDate(r.reading_date)}: ${fmtUnit(x, r.value)}"><i></i>${i === rs.length - 1 ? `<em>${fmtUnit(x, r.value)}</em>` : ''}</span>`).join('');
+  return `<div class="band" aria-label="${esc(x.metric)} thresholds">${zones}${ticks}${bm}${pts}</div>`;
+}
+function renderExperiments(v) {
+  const st = X.experimentStatus(A());
+  const P = X.PLAN, maxV = P.statusQuo + P.steps.reduce((a, b) => a + b.value, 0);
+  const W = val => `${val / maxV * 100}%`;
+  const running = st.filter(e => e.latest).length;
+  const counts = st.reduce((m, e) => (m[e.verdict] = (m[e.verdict] || 0) + 1, m), {});
+  v.innerHTML = `
+  <section class="card plan">
+    <div class="plan-top">
+      <div><h2>Next season's cash plan</h2><p class="hint">Cash in the bank before the festival, built bottom-up from last season's funnel rates (with haircuts for small samples) and capped by ${P.slots} sponsor slots worth ${inr(P.faceValue)}. Model: <code>model/sponsorship_model.py</code>.</p></div>
+      <div class="plan-nums">
+        <div><span>Last season</span><b>₹0</b><small>evidenced, of ₹20.00 L cash signed</small></div>
+        <div><span>Status quo terms</span><b>${inr(P.statusQuo)}</b><small>same funnel, invoice after the event</small></div>
+        <div class="hl"><span>Base plan</span><b>${inr(P.base)}</b><small>on ${inr(P.signedBase)} signed</small></div>
+        <div class="hl2"><span>Stretch</span><b>${inr(P.stretch)}</b><small>on ${inr(P.signedStretch)} signed</small></div>
+      </div>
+    </div>
+    <div class="wf" aria-label="Where the stretch cash comes from">
+      <div class="wf-bar"><span class="seg sq" style="width:${W(P.statusQuo)}" title="Status quo ${inr(P.statusQuo)}"></span>${P.steps.map(st2 => `<span class="seg s-${st2.id}" style="width:${W(st2.value)}" title="${esc(st2.label)}: +${inr(st2.value)}"></span>`).join('')}
+        <span class="cap" style="width:${W(-P.cap)}" title="Inventory cap ${inr(P.cap)}"></span></div>
+      <div class="wf-legend"><span><i class="sq"></i>Status quo ${inr(P.statusQuo)}</span>${P.steps.map(st2 => `<span><i class="s-${st2.id}"></i>${esc(st2.label)} +${inr(st2.value)}</span>`).join('')}<span><i class="cap"></i>Slot cap −${inr(-P.cap)}</span></div>
+    </div>
+  </section>
+  <div class="xp-summary"><b>${running} of ${st.length}</b> experiments have a reading.
+    ${['SCALE', 'KEEP', 'CHANGE', 'STOP'].filter(k => counts[k]).map(k => `${badge(X.VERDICT_BADGE[k], X.VERDICT_LABEL[k])} ${counts[k]}`).join(' ')}
+    <span class="muted">Each bet has one leading signal and pre-agreed thresholds, so the decision is made before the data arrives. Log a reading and the verdict updates.</span></div>
+  <div class="xps">${st.map(e => {
+    const x = X.EXPERIMENTS.find(d => d.id === e.id), rs = X.readings(e.id), base = e.baseline_2025;
+    const z = e.latest ? X.zoneFor(x, e.latest.value) : null;
+    return `<article class="xp card" data-x="${e.id}">
+      <div class="xp-head">
+        <span class="rank">${e.rank}</span>
+        <div class="xp-title"><h3>${esc(e.name)}</h3><div class="muted small"><span class="who">${avatar(e.owner)}${esc(e.owner)}</span>, expected <b>+${inr(e.expected_cash_inr)}</b> cash, Cash-ICE ${e.cash_ice_score}</div></div>
+        <div class="xp-verdict">${badge(X.VERDICT_BADGE[e.verdict], X.VERDICT_LABEL[e.verdict])}</div>
+      </div>
+      <p class="xp-hyp">${esc(e.hypothesis)}</p>
+      <div class="xp-signal"><div><span class="muted small">Leading signal</span><b>${esc(e.metric)}</b><span class="muted small">${esc(e.signal_due)}</span></div>
+        <div class="xp-read"><span class="muted small">Latest reading</span><b>${e.latest ? fmtUnit(x, e.latest.value) : '–'}</b><span class="muted small">${e.latest ? fmtDate(e.latest.date) : 'Not started'}</span></div></div>
+      ${bandHTML(x, base, rs)}
+      <div class="xp-rules">${x.zones.map(zz => `<div class="rule ${z === zz ? 'on' : ''}">${badge(X.VERDICT_BADGE[zz.v], X.VERDICT_LABEL[zz.v])}<span>${esc(zz.act)}</span></div>`).join('')}</div>
+      <p class="xp-base"><b>2025 evidence.</b> ${esc(base.text)} <span class="muted">${esc(x.guard)}</span></p>
+      <div class="xp-foot"><button class="btn sm primary" data-log="${e.id}">Log a reading</button><button class="btn sm" data-xtask="${e.id}">Create task</button><button class="btn sm ghost" data-xask="${e.id}">Ask the analyst</button>
+        ${rs.length ? `<span class="muted small">${rs.length} reading${rs.length > 1 ? 's' : ''}, last by ${esc(rs[rs.length - 1].created_by || 'user')}</span>` : ''}</div>
+    </article>`; }).join('')}</div>`;
+  $$('[data-log]', v).forEach(b => b.addEventListener('click', () => readingModal(b.dataset.log)));
+  $$('[data-xtask]', v).forEach(b => b.addEventListener('click', () => { const e = st.find(q => q.id === b.dataset.xtask);
+    taskModal({ title: e.verdict === 'NONE' ? `Start the ${e.name.toLowerCase()} test` : `${X.VERDICT_LABEL[e.verdict]}: ${e.name}`, description: `${e.next_action}\n\nSignal: ${e.metric} (${e.signal_due}).`,
+      owner_name: e.owner, priority: e.rank <= 2 ? 'high' : 'medium', related_type: 'experiment', related_id: e.id, related_name: e.name, rationale: `Experiment ${e.id}` }); }));
+  $$('[data-xask]', v).forEach(b => b.addEventListener('click', () => { const e = st.find(q => q.id === b.dataset.xask);
+    askCopilot(`Review the "${e.name}" experiment (${e.id}): what does the 2025 data say about it, where does the latest reading sit against the thresholds, and what should ${e.owner} do next? Draft a task if action is needed.`); }));
+}
+function readingModal(id) {
+  const x = X.EXPERIMENTS.find(d => d.id === id);
+  const m = modal(`Log a reading <span class="muted">${esc(x.name)}</span>`, `
+    <form class="form" id="xr-form">
+      <label>${esc(x.metric)}${x.unit ? ` (${x.unit === '/wk' ? 'per week' : x.unit})` : ''}<input name="value" type="number" step="any" min="0" required placeholder="e.g. ${x.zones[1] ? x.zones[1].to : ''}"></label>
+      <label>Date of the reading<input name="reading_date" type="date" value="${todayIST()}" required></label>
+      <label class="wide">Note<textarea name="note" placeholder="Sample size, what changed, anything unusual"></textarea></label>
+      <div class="wide xr-rules">${x.zones.map((z, i) => `<span>${badge(X.VERDICT_BADGE[z.v], X.VERDICT_LABEL[z.v])} ${i ? fmtUnit(x, x.zones[i - 1].to) : fmtUnit(x, x.min)}${z.to === Infinity ? ' and above' : ` to under ${fmtUnit(x, z.to)}`}</span>`).join('')}</div>
+      <div class="wide"><button class="btn primary" type="submit">Save reading</button></div>
+    </form>`);
+  $('#xr-form', m).addEventListener('submit', async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    try { await act.logExperimentReading({ experiment_id: id, ...f }); closeModal();
+      const z = X.zoneFor(x, +f.value); toast(`Reading saved. Verdict: ${X.VERDICT_LABEL[z.v]}. ${z.act}.`); }
+    catch (err) { toast(err.message, true); }
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -839,7 +988,7 @@ const SUGGESTIONS = [
   'Which campaign should we stop, which should we scale, and why?',
   'How much sponsorship cash have we actually collected?',
   'Why did none of the cold-channel deals close? Separate evidence from assumptions.',
-  'Compare 15 March vs 2 April: what changed in confirmed partnerships and why?',
+  'Which experiment should we start first next season, and what would make us stop it?',
   'Create a task for each owner to clear their stale deals this week.',
 ];
 function renderCopilotPage(v) { v.innerHTML = `<div class="card cp-page" style="padding:0" id="cp-page"></div>`; renderCopilot($('#cp-page')); }

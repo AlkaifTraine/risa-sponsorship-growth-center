@@ -189,6 +189,35 @@ export async function updateCampaign(u, actor = 'user') {
     if (ow) run(`UPDATE campaigns SET owner_id=$o, owner_name=$n WHERE sponsor_campaign_id=$c`, { $o: ow.owner_id, $n: ow.owner_name, $c: u.campaign_id });
   }, { actor, action: 'campaign.update', entity_type: 'campaign', entity_id: u.campaign_id, details: u });
 }
+export const CHANNELS = ['email', 'linkedin', 'introduction', 'web_inbound', 'event', 'other'];
+export async function createCampaign(c, actor = 'user') {
+  const errs = [];
+  if (!c.campaign_name || String(c.campaign_name).trim().length < 3) errs.push('Give the campaign a name.');
+  if (!CHANNELS.includes(c.channel)) errs.push(`Channel must be one of ${CHANNELS.join(', ')}.`);
+  const ow = owner(c.owner_name); if (!ow) errs.push(`Unknown owner "${c.owner_name}".`);
+  if (c.planned_start_at && !isDate(c.planned_start_at)) errs.push('Start date must be YYYY-MM-DD.');
+  if (c.planned_end_at && !isDate(c.planned_end_at)) errs.push('End date must be YYYY-MM-DD.');
+  if (errs.length) throw new Error(errs.join(' '));
+  const n = Math.max(0, ...all(`SELECT sponsor_campaign_id id FROM campaigns`).map(r => +String(r.id).replace(/\D/g, '') || 0)) + 1;
+  const id = `SC${String(n).padStart(2, '0')}`;
+  await write(({ run }) => {
+    run(`INSERT INTO campaigns VALUES ($id,$n,$ch,$ob,$au,$oid,$on,$st,$en,$t)`, { $id: id, $n: c.campaign_name.trim(), $ch: c.channel, $ob: c.objective || null, $au: c.audience || null,
+      $oid: ow.owner_id, $on: ow.owner_name, $st: c.planned_start_at ? stamp(c.planned_start_at) : nowIST(), $en: c.planned_end_at ? stamp(c.planned_end_at) : null, $t: nowIST() });
+    run(`INSERT INTO campaign_plans VALUES ($id,'active',$b,0,$h,$cb,'app',$t)`, { $id: id, $b: num(c.budget_inr) ?? 0, $h: num(c.team_hours_per_week) ?? 0, $cb: c.cost_basis || 'Entered in the app', $t: nowIST() });
+  }, { actor, action: 'campaign.create', entity_type: 'campaign', entity_id: id, details: c });
+  return id;
+}
+export async function logExperimentReading(r, actor = 'user') {
+  const errs = [];
+  if (!r.experiment_id) errs.push('Missing experiment.');
+  if (!isDate(r.reading_date)) errs.push('Date must be YYYY-MM-DD.');
+  if (r.value === '' || r.value == null || !Number.isFinite(Number(r.value)) || Number(r.value) < 0) errs.push('Reading must be a non-negative number.');
+  if (errs.length) throw new Error(errs.join(' '));
+  const id = newId('XR');
+  await write(({ run }) => run(`INSERT INTO experiment_readings VALUES ($id,$e,$d,$v,$n,$a,$t)`, { $id: id, $e: r.experiment_id, $d: r.reading_date, $v: Number(r.value), $n: r.note || null, $a: actor, $t: nowIST() }),
+    { actor, action: 'experiment.reading', entity_type: 'experiment', entity_id: r.experiment_id, details: r });
+  return id;
+}
 export async function addTarget(t, actor = 'user') {
   if (!(t.confirmed_partnerships_goal > 0) || !(t.qualified_brands_goal > 0)) throw new Error('Both goals must be positive numbers');
   await write(({ run }) => run(`INSERT INTO targets VALUES ($e,$q,$c,$v,'app')`, {

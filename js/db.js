@@ -51,6 +51,9 @@ export async function initDB({ forceReset = false } = {}) {
   }
   db = new SQL.Database(bytes);
   db.exec('PRAGMA foreign_keys = OFF;');
+  // Tables added after the seed was built. Created in place so saved browser data is kept.
+  db.exec(`CREATE TABLE IF NOT EXISTS experiment_readings (reading_id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL, reading_date TEXT NOT NULL,
+    value REAL NOT NULL, note TEXT, created_by TEXT, created_at TEXT NOT NULL)`);
   if (fresh) {
     seedStarterTasks();
     await persist();

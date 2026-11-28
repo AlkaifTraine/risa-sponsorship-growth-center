@@ -155,7 +155,7 @@ export function overview(A) {
 export function campaignPerformance(A) {
   const P = { $A: A };
   const camps = all(`SELECT c.*, p.status plan_status, p.budget_inr, p.spent_inr, p.team_hours_per_week, p.cost_basis, p.source plan_source
-                     FROM campaigns c LEFT JOIN campaign_plans p USING(sponsor_campaign_id) ORDER BY c.sponsor_campaign_id`);
+                     FROM campaigns c LEFT JOIN campaign_plans p USING(sponsor_campaign_id) WHERE c.created_at <= $A ORDER BY c.sponsor_campaign_id`, P);
   const touch = all(`SELECT sponsor_campaign_id cid,
       COUNT(DISTINCT CASE WHEN event_type IN ${ROOT_EVENTS} THEN attempt_id END) attempts,
       COUNT(DISTINCT CASE WHEN event_type IN ${ROOT_EVENTS} THEN brand_id END) brands_reached,

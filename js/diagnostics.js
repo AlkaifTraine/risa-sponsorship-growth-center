@@ -140,5 +140,7 @@ export function diagnostics(A) {
   });
 
   const sevOrder = { high: 0, medium: 1, opportunity: 2, low: 3 };
-  return out.sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity]);
+  // Within a severity, the cash problem leads (Challenge B is cash collected), then problems with a concrete action this week.
+  const pri = { cash_tracking: 0, stale_pipeline: 1, target_gap: 3 };
+  return out.sort((a, b) => sevOrder[a.severity] - sevOrder[b.severity] || (pri[a.id] ?? 2) - (pri[b.id] ?? 2));
 }

@@ -7,6 +7,7 @@ import { readOnlyQuery, one, all } from './db.js';
 import * as M from './metrics.js';
 import { diagnostics } from './diagnostics.js';
 import * as act from './actions.js';
+import * as X from './experiments.js';
 
 const API = 'api/chat';
 const MAX_STEPS = 10;
@@ -19,6 +20,7 @@ const RAW_TOOLS = [
   { type: 'function', name: 'get_diagnostics', description: 'Rule-based findings (target gap, campaign Stop/Fix/Scale, stale pipeline, qualified-without-opportunity, cash tracking, churn, team load, overdue tasks) with evidence, rule and suggested action.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
   { type: 'function', name: 'get_weekly_trend', description: 'Weekly snapshots: cumulative confirmed partnerships, confirmed value and qualified brands vs the goal active on each date.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
   { type: 'function', name: 'get_owner_performance', description: 'Per team member: opportunities, confirmed, lost/withdrawn, open, confirmed value, open tasks, brands owned.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
+  { type: 'function', name: 'get_experiments', description: 'Next season\'s cash plan (status quo, base, stretch, contribution of each bet) and the five live experiments: hypothesis, owner, leading metric, threshold zones with the action for each, 2025 baseline evidence, logged readings and the current verdict.', parameters: { type: 'object', properties: { as_of: asOfParam } } },
   { type: 'function', name: 'run_sql', description: 'Run ONE read-only SQLite SELECT (or WITH…SELECT) on the live database for anything the other tools do not cover. Max 200 rows returned. Use the schema and snapshot rules in your instructions.', parameters: { type: 'object', properties: { sql: { type: 'string' }, purpose: { type: 'string', description: 'One line: what this query answers' } }, required: ['sql', 'purpose'] } },
   { type: 'function', name: 'calculate', description: 'Evaluate an arithmetic expression exactly (+ - * / ^ parentheses, decimals). Use for every calculation you report.', parameters: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'] } },
   { type: 'function', name: 'propose_task', description: 'Draft a task for the Tasks board. Creates a DRAFT card the user must confirm; nothing is saved until they do.', parameters: { type: 'object', properties: {
@@ -54,6 +56,8 @@ TABLES (SQLite; duplicates from import retries already removed; source='dataset'
 - campaign_plans(sponsor_campaign_id, status, budget_inr, spent_inr, team_hours_per_week, cost_basis, source) — SIMULATED ASSUMPTIONS unless source says app_edit
 - collections(collection_id, opportunity_id, brand_id, brand_name, kind[invoice|payment], amount_inr, tds_inr, occurred_at, due_at, note, source) — only what the team logged in the app; empty in the original dataset
 - tasks(task_id, title, description, owner_id, owner_name, due_date, status[todo|in_progress|blocked|done], priority, related_type, related_id, related_name, created_at, created_by, completed_at, rationale)
+- experiment_readings(reading_id, experiment_id X1–X5, reading_date, value, note, created_by, created_at): readings logged for next season's five experiments. Use get_experiments for their definitions, thresholds and verdicts.
+- For anything about next season, the cash plan (base/stretch), the five bets or experiments, call get_experiments first.
 - activity_log(at, actor, action, entity_type, entity_id, details) — audit trail of every edit made in the app
 
 SNAPSHOT RULES for run_sql: timestamps are IST text 'YYYY-MM-DDTHH:MM:SS'. A date D means cutoff 'D T23:59:59'. Filter history by effective_at <= cutoff and take the latest version per entity:
@@ -145,6 +149,7 @@ export function runTool(name, args, ctx) {
       return { output: { as_of: args.as_of || ctx.asOfLabel, count: rows.length, opportunities: rows }, evidence: `Pipeline: ${rows.length} opportunities${args.stage ? ` in ${args.stage}` : ''}${args.campaign_id ? ` from ${args.campaign_id}` : ''}${args.stale_only ? ' (stale only)' : ''}` }; }
     case 'get_diagnostics': { const d = diagnostics(A(args.as_of, asOf)); return { output: { as_of: args.as_of || ctx.asOfLabel, findings: d }, evidence: `Diagnostics: ${d.length} findings` }; }
     case 'get_weekly_trend': { const w = M.weeklySeries(A(args.as_of, asOf)); return { output: { weeks: w }, evidence: `Weekly trend (${w.length} points)` }; }
+    case 'get_experiments': { const xs = X.experimentStatus(A(args.as_of, asOf)); return { output: { plan_inr: X.PLAN, experiments: xs }, evidence: `Experiments (${xs.filter(e => e.latest).length} of ${xs.length} with readings)` }; }
     case 'get_owner_performance': { const o = M.ownerPerformance(A(args.as_of, asOf)); return { output: { owners: o }, evidence: `Owner performance (${o.length})` }; }
     case 'run_sql': { const r = readOnlyQuery(args.sql); return { output: r, evidence: `SQL: ${args.purpose || ''} → ${r.row_count} row(s)`, sql: args.sql }; }
     case 'calculate': { const v = evaluate(args.expression); return { output: { expression: args.expression, result: v }, evidence: `Calc: ${args.expression} = ${v.toLocaleString('en-IN')}` }; }
