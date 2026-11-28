@@ -141,6 +141,7 @@ function toggleDrawer(force) {
   S.drawerOpen = force ?? !S.drawerOpen;
   if (S.route === 'copilot') S.drawerOpen = false;
   $('#drawer').classList.toggle('open', S.drawerOpen);
+  document.body.classList.toggle('drawer-open', S.drawerOpen);
   if (S.drawerOpen) renderCopilot($('#drawer'));
 }
 async function updateFoot() {
@@ -996,7 +997,7 @@ function renderCopilotEverywhere() { if (S.route === 'copilot') renderCopilot($(
 function askCopilot(q) { if (S.route !== 'copilot') toggleDrawer(true); S.ai.ask(q); }
 
 const STEP_LABEL = { get_overview: 'Read the headline numbers', get_campaign_performance: 'Compared the campaigns', get_pipeline: 'Scanned the pipeline',
-  get_diagnostics: 'Ran the diagnostic rules', get_weekly_trend: 'Pulled the weekly trend', get_owner_performance: 'Checked team performance',
+  get_diagnostics: 'Ran the diagnostic rules', get_weekly_trend: 'Pulled the weekly trend', get_owner_performance: 'Checked team performance', get_experiments: 'Read the experiments and the plan',
   run_sql: 'Ran a custom query', calculate: 'Did the arithmetic', propose_task: 'Drafted a task', propose_opportunity_update: 'Drafted a deal update',
   propose_payment: 'Drafted a payment record', propose_campaign_update: 'Drafted a campaign change' };
 const liveSteps = m => `<ol class="steps">${m.evidence.map(e => `<li class="${e.error ? 'bad' : 'ok'}">${esc(STEP_LABEL[e.tool] || e.tool)}<span>${esc(e.label || '')}</span></li>`).join('')}

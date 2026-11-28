@@ -9,6 +9,17 @@
 | Quantitative model behind every number on the slides | [`model/sponsorship_model.py`](model/sponsorship_model.py) (run it: `python3 model/sponsorship_model.py`) |
 | Original RISA dataset (kept for chatbot testing) | [`data/source/Sponsor Dataset.xlsx`](data/source/Sponsor%20Dataset.xlsx) → loaded into [`data/seed.sqlite`](data/seed.sqlite) |
 
+> **For reviewers: where each evaluation criterion shows up**
+>
+> | Criterion | Where to look |
+> |---|---|
+> | Ambition and quantitative reasoning | Slide 2 cash model (₹29.6 L base, ₹52.7 L stretch, from ₹0 evidenced last season); the same plan and waterfall live on the app's **Experiments** page; `model/sponsorship_model.py` |
+> | Creative ideas and prioritization | Five bets ranked by Cash-ICE (slide 2); **Fix these first** on the command center ranks this week's problems, cash first |
+> | Dashboard and management functionality | Command center, campaign scorecard (create, edit, pause), pipeline and tasks boards with drag and drop, as-of snapshots, audit log |
+> | Embedded AI chatbot utility | Growth analyst (section 8): 13 tools on live data, evidence for every number, drafts tasks and updates for confirmation, tested guardrails |
+> | Experimentation and adaptability | **Experiments** page: each bet has a leading signal, Stop/Change/Scale thresholds agreed in advance, 2025 baselines, logged readings and an automatic verdict that tells the owner what to do next |
+> | Ownership and communication | This README, START_HERE.txt in the zip, the method page in the app |
+
 > **One-line thesis.** Last year's team *confirmed* ₹22.4L but can evidence **₹0 in the bank**, won **24 of 25** resolved warm-channel deals and **0 of 33** cold ones. The target is *cash before the festival*, so the plan optimises **warm deal flow × cash conversion**. The product is built to run that plan week by week.
 
 ---
@@ -167,6 +178,8 @@ Confidence reflects sample size and how directly the dataset measures the lever.
 
 **Design.** The app is called **Dealroom** and is built to feel like a finance tool, not a report. The palette follows what the best-regarded money products do (Mercury, Attio, Linear): a near-neutral canvas and ink type, **one** accent colour (ultramarine) for anything interactive, and colour otherwise reserved for status. Green appears only on cash actually received, amber means *fix* and red means *stop*, so a glance at any page tells you where the money is and where the trouble is. The boldness is spent in one place, an ink-navy card at the top of the command center that answers the question a sponsorship lead checks every morning: *"4 more sponsors to reach the goal of 28."* A row of sponsor slots shows each confirmed partnership, the deals the open pipeline is expected to win (hatched) and the slots nobody is working on yet. Beside it, a ring shows cash actually in the bank against what confirmed sponsors owe. In the seed data the ring is empty (₹0 of ₹20 L), and that gap is the whole strategy. Navigation is a quiet light sidebar, the AI analyst opens as a slim panel flush to the right edge, and record details open as a side sheet so the board stays in view. The layout responds to the space the view actually has, so it stays readable with the analyst open and on a phone. Type is Schibsted Grotesk for headlines and figures and Inter for the interface, both vendored with the ₹ glyph.
 
+**Information hierarchy.** The first screen answers three questions in order: where are we against the goal (the dark card), what must be fixed this week (**Fix these first**: the three highest-impact problems, cash first, each with *Create task* and *Ask why*), and the numbers behind it (the KPI strip). A short first-visit guide points new users to the replay, the analyst and next season's plan.
+
 **Motion, used where it explains something.** There is one orchestrated moment and everything else moves only in answer to an action:
 - **Season replay.** The top card carries a timeline from 15 Jan to "Now", marked where the plan was revised and where the festival ran. Press play and the season unfolds in about seven seconds: sponsor slots land one by one, the goal visibly jumps from 20 to 28 on 15 March, and the figures follow. Drag the timeline to any day and the whole page recomputes for that date when you let go, using the same no-leakage snapshots as the as-of control.
 - **Opening sequence.** Entering the command center fills the slots in a stagger, counts the figures up and grows the funnel; later changes count from the old value to the new one, so you see what moved.
@@ -196,6 +209,7 @@ How it maps to the brief:
 | **2. Diagnose**: winners, laggards, bottlenecks, drivers | Coded **Scale / Fix / Stop / Keep / Too early** verdicts with reasons. 10 diagnostic rules (target gap, stop/fix/scale, stale deals, qualified-without-opportunity, cash tracking, post-confirmation churn, owner load/concentration, overdue tasks), each showing **evidence + rule + action**. Stale flags and days-in-stage on every deal |
 | **3. Support decisions**: prioritise, allocate, scale/change/stop | Verdicts use the same thresholds as Slide 3. **Reallocation simulator** moves weekly hours between campaigns and estimates Δ wins (scenario). Copilot prioritises with evidence |
 | **4. Manage execution**: campaigns, tasks, owners, deadlines; edits update analytics | Edit campaign status/owner/budget/hours. Update opportunity stage/value/owner (**new version**, so history is never overwritten). Log outreach, qualification, invoices and payments; create brands and opportunities. **Tasks board** with owners, due dates, priority, links. Add new target versions. Every change persists, recomputes all analytics, and is written to an **audit log** |
+| **Experiment** each bet | *Experiments*: next season's cash plan (status quo ₹10.3 L, base ₹29.6 L, stretch ₹52.7 L) with the contribution of each bet, then one card per bet: hypothesis, owner, expected cash, leading signal, Stop/Change/Scale zones on a band with the 2025 baseline marked, readings you log, and a verdict that names the next action. "Create task" and "Ask the analyst" on every card. |
 | **5. AI copilot** | Section 8 |
 
 **Correctness rules implemented** (from the dataset's Read-me):
@@ -209,11 +223,11 @@ How it maps to the brief:
 
 ## 8. AI Growth Analyst & Copilot
 
-**Design principle: the model never sees a data dump, and never does arithmetic in its head.** It works through **12 tools that execute in the browser against the live database**. That is why it answers correctly after reviewers change the data.
+**Design principle: the model never sees a data dump, and never does arithmetic in its head.** It works through **13 tools that execute in the browser against the live database**. That is why it answers correctly after reviewers change the data.
 
 | Tool | Purpose |
 |---|---|
-| `get_overview`, `get_campaign_performance`, `get_pipeline`, `get_diagnostics`, `get_weekly_trend`, `get_owner_performance` | Canonical metrics, the same code as the dashboard, with optional `as_of` |
+| `get_overview`, `get_campaign_performance`, `get_pipeline`, `get_diagnostics`, `get_weekly_trend`, `get_owner_performance`, `get_experiments` | Canonical metrics, the same code as the dashboard, with optional `as_of`; `get_experiments` returns next season's plan, each bet's thresholds, baseline, readings and verdict |
 | `run_sql` | One read-only SELECT/WITH on the live DB for anything else (write/DDL keywords blocked, 200-row cap) |
 | `calculate` | Exact arithmetic parser for every number the copilot reports |
 | `propose_task`, `propose_opportunity_update`, `propose_payment`, `propose_campaign_update` | Create **draft cards** the user edits, then **Confirm** or **Discard**. Nothing is saved without confirmation, and the next turn tells the model what the user decided |
@@ -276,6 +290,8 @@ Each layer is enforced in code, not just in the prompt, wherever that is possibl
 
 0. Open **https://risa-sponsorship-growth-center-chi.vercel.app**. Nothing to install, and each browser gets its own saved sandbox.
 1. **Command center**: 24/28 confirmed, ₹22.4L confirmed but ₹0 cash recorded, 26 stale deals. Switch *As of* to **15 Mar · revised plan**: 17/28, and the goal line steps up.
+1b. **Fix these first**: click *Create task* on "No cash has been recorded" to turn the finding into an owned task in two clicks.
+1c. **Experiments**: next season's ₹29.6 L base plan and the five bets. On *Targeted outbound*, the 2025 baseline (8% meetings) already sits in the Change zone. Click *Log a reading*, enter 12, and the verdict flips to Scale with the next action.
 2. **Campaigns**: SC01 is STOP, SC03/SC06 FIX, SC02/SC04/SC05 SCALE. Open the **Reallocation simulator** and click "move cold hours to warm" for the scenario Δ wins.
 3. **Copilot**: *"Which campaign should we stop, and where should those hours go?"* It calls the campaign and diagnostics tools and answers with evidence.
 4. Follow-up: *"Create a task for Kabir to pause SC01 and run a 2-week pitch test."* A draft card appears; edit the due date and click **Confirm & save**. The task appears on the **Tasks** board with a ✦ copilot badge, and in the audit log.
